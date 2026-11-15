@@ -7,6 +7,6 @@
 Normalized consolidated Linf, L1, and L2 errors at final time 
 #dofs = 1089
 t     = 200
-Linf  = 0.224961315427297
-L1    = 0.1443172464314334
-L2    = 0.1432974163519302
+Linf  = 0.2833659069762812
+L1    = 0.1482883238891431
+L2    = 0.1637203203873742

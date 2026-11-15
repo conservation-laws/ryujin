@@ -96,6 +96,22 @@ namespace ryujin
           tolerance_linfty_norm_,
           "Use the l_infty norm instead of the l_2 norm for the "
           "stopping criterion");
+
+      graph_viscosity_scaling_ = 1.;
+      this->add_parameter(
+          "graph viscosity scaling",
+          graph_viscosity_scaling_,
+          "Scaling factor in [0, 1] of the explicit graph viscosity substep "
+          "after the correction step, which adds the speed deficit of the "
+          "hyperbolic prediction scaled by an oscillation indicator of the "
+          "momentum. The substep is skipped for a factor of zero");
+
+      graph_viscosity_threshold_ = 0.1;
+      this->add_parameter(
+          "graph viscosity threshold",
+          graph_viscosity_threshold_,
+          "Threshold of the oscillation indicator below which the graph "
+          "viscosity vanishes");
     }
 
 
@@ -215,6 +231,19 @@ namespace ryujin
       nodal_product_is_diagonal_ =
           !offline_data_->have_discontinuous_ansatz() &&
           !discretization.triangulation().has_hanging_nodes();
+
+      const auto &hyperbolic_partitioner = offline_data_->scalar_partitioner();
+
+      acoustic_cfl_.reinit(hyperbolic_partitioner);
+      alpha_.reinit(hyperbolic_partitioner);
+      for (auto *it : {&mean_difference_,
+                       &mean_abs_difference_,
+                       &mean_difference_min_,
+                       &mean_difference_max_}) {
+        it->reinit(dim);
+        for (unsigned int d = 0; d < dim; ++d)
+          it->block(d).reinit(hyperbolic_partitioner);
+      }
     }
 
 
@@ -1239,6 +1268,302 @@ namespace ryujin
             "time_step_parabolic_5b", update_density, 0, n_internal, n_owned);
 
         density_correction.zero_out_ghost_values();
+      }
+
+      if (graph_viscosity_scaling_ != 0.) {
+        ComputingTimer::Scope scope("time step [P] 6 - graph viscosity");
+
+        /*
+         * ---------------------------------------------------------------------
+         * Step 4c: Explicit graph viscosity substep on the corrected state
+         * Ũ, see @cite ryujin-2026-9, Definition 4.2:
+         *
+         *   U_i <- Ũ_i + (tau/m_i) Σ_{j≠i} d^P_ij (Ũ_j - Ũ_i),
+         *
+         *   d^P_ij = s (lambda_ij - lambdã_ij) |c_ij|
+         *            max(0, 1 - max(C_i, C_j)) max(alpha_i, alpha_j),
+         *   C_i    = (tau/m_i) Σ_{j≠i} lambda_ij |c_ij|,
+         *
+         * where lambda_ij and lambdã_ij are the maximal full and restricted
+         * wave speeds |u·n_ij| + A and |u·n_ij| + ã at U^n. The viscosity
+         * restores the full-speed viscosity missing in the prediction for
+         * an acoustic CFL number C below one and vanishes for C >= 1.
+         * Since tau Σ_j d^P_ij / m_i <= C_i (1 - C_i) <= 1/4 for a scaling
+         * factor s in [0, 1] the update is a convex combination of Ũ over
+         * the stencil.
+         *
+         * The oscillation indicator alpha_i is computed from the momentum
+         * m̃ of Ũ: with the averaged differences
+         *
+         *   D2_i = mean_{j≠i} (m̃_j - m̃_i),  D1_i = mean_{j≠i} |m̃_j - m̃_i|,
+         *
+         * we set, as a maximum over the components,
+         *
+         *   beta_i  = min(1, |D2_i - minmod_k D2_k| / D1_i),
+         *   alpha_i = max(0, beta_i - alpha_0) / (1 - alpha_0),
+         *
+         * where the minmod is taken over the stencil of the stencil of i.
+         * The indicator is one at an extremum of a grid scale oscillation
+         * and small for smooth data, also at a smooth extremum. The
+         * threshold alpha_0 switches the viscosity off there: at a smooth
+         * extremum numerator and denominator of beta_i are both small and
+         * without the threshold perturbations of the momentum feed back
+         * into the viscosity.
+         * The density does not enter: at low Mach numbers an indicator of
+         * the density is dominated by grid scale noise.
+         * ---------------------------------------------------------------------
+         */
+
+        auto &D2 = mean_difference_;
+        auto &D1 = mean_abs_difference_;
+        auto &D2_min = mean_difference_min_;
+        auto &D2_max = mean_difference_max_;
+
+        new_U_view.update_ghost_values();
+
+        /*
+         * The restricted sound speed ã and the full sound speed A at U^n
+         * are precomputed values of the old state, see
+         * HyperbolicSystem::fill_precomputed_values():
+         */
+        const auto &U_n = stage_state_vectors[0].get();
+        const auto U_n_view = U_n.state.template view<problem_dimension>();
+        const auto Q_n_view =
+            U_n.precomputed.template view<n_precomputed_values>();
+        const auto &A_n = U_n.dynamic_precomputed[1].deal_ii_vector();
+
+        /*
+         * The maximal full and restricted wave speed lambda_ij and
+         * lambdã_ij, and |c_ij|:
+         */
+        const auto wave_speeds = [&](const auto &view,
+                                     const auto &U_n_i,
+                                     const unsigned int i,
+                                     const auto *js,
+                                     const unsigned int col_idx) {
+          using T = std::remove_cvref_t<decltype(view.density(U_n_i))>;
+          using View = std::remove_cvref_t<decltype(view)>;
+          using precomputed_type = typename View::precomputed_type;
+
+          const auto U_n_j = U_n_view.template read_tensor<T>(js);
+          const auto a_tilde_i =
+              Q_n_view.template read_tensor<T, precomputed_type>(i)[2];
+          const auto a_tilde_j =
+              Q_n_view.template read_tensor<T, precomputed_type>(js)[2];
+          const auto c_ij = cij_matrix_view.template read_tensor<T>(i, col_idx);
+          const auto norm = c_ij.norm();
+
+          const auto u_i = std::abs(view.momentum(U_n_i) * c_ij) /
+                           (view.density(U_n_i) * norm);
+          const auto u_j = std::abs(view.momentum(U_n_j) * c_ij) /
+                           (view.density(U_n_j) * norm);
+
+          const auto lambda = std::max(u_i + read_entry<T>(A_n, i),
+                                       u_j + read_entry<T>(A_n, js));
+          const auto lambda_tilde = std::max(u_i + a_tilde_i, u_j + a_tilde_j);
+
+          return std::make_tuple(lambda, lambda_tilde, norm);
+        };
+
+        /* The acoustic CFL number C_i and the differences D2_i and D1_i: */
+        const auto compute_cfl = [&](auto sentinel, unsigned int i) {
+          using T = decltype(sentinel);
+          const auto view = hyperbolic_system_->template view<dim, T>();
+
+          const unsigned int stride_size = sparsity_simd_view.stride_of_row(i);
+          const unsigned int row_length = sparsity_simd_view.row_length(i);
+          if (row_length == 1) {
+            write_entry<T>(acoustic_cfl_, T(0.), i);
+            return;
+          }
+
+          const auto U_n_i = U_n_view.template read_tensor<T>(i);
+          const auto m_i = view.momentum(new_U_view.template read_tensor<T>(i));
+
+          T sum = T(0.);
+          Tensor<1, dim, T> d2_i, d1_i;
+          const unsigned int *js = sparsity_simd_view.columns(i) + stride_size;
+          for (unsigned int col_idx = 1; col_idx < row_length;
+               ++col_idx, js += stride_size) {
+            const auto [lambda, lambda_tilde, norm] =
+                wave_speeds(view, U_n_i, i, js, col_idx);
+            sum += lambda * norm;
+
+            const auto m_j =
+                view.momentum(new_U_view.template read_tensor<T>(js));
+            for (unsigned int d = 0; d < dim; ++d) {
+              d2_i[d] += m_j[d] - m_i[d];
+              d1_i[d] += std::abs(m_j[d] - m_i[d]);
+            }
+          }
+
+          const auto m_i_inv =
+              lumped_mass_matrix_inverse_view.template read_entry<T>(i);
+          write_entry<T>(acoustic_cfl_, tau * m_i_inv * sum, i);
+
+          const auto factor = T(Number(1.) / Number(row_length - 1));
+          for (unsigned int d = 0; d < dim; ++d) {
+            write_entry<T>(D2.block(d), factor * d2_i[d], i);
+            write_entry<T>(D1.block(d), factor * d1_i[d], i);
+          }
+        };
+
+        cpu_simd_loop<Number>(
+            "time_step_parabolic_6b", compute_cfl, 0, n_internal, n_owned);
+
+        acoustic_cfl_.update_ghost_values();
+        D2.update_ghost_values();
+
+        /*
+         * Minimum and maximum over the stencil of the vectors lower and
+         * upper:
+         */
+        const auto stencil_bounds = [&](auto sentinel,
+                                        const unsigned int i,
+                                        const BlockHostVector &lower,
+                                        const BlockHostVector &upper) {
+          using T = decltype(sentinel);
+
+          const unsigned int stride_size = sparsity_simd_view.stride_of_row(i);
+          const unsigned int row_length = sparsity_simd_view.row_length(i);
+
+          Tensor<1, dim, T> min, max;
+          for (unsigned int d = 0; d < dim; ++d) {
+            min[d] = read_entry<T>(lower.block(d), i);
+            max[d] = read_entry<T>(upper.block(d), i);
+          }
+
+          const unsigned int *js = sparsity_simd_view.columns(i) + stride_size;
+          for (unsigned int col_idx = 1; col_idx < row_length;
+               ++col_idx, js += stride_size) {
+            for (unsigned int d = 0; d < dim; ++d) {
+              min[d] = std::min(min[d], read_entry<T>(lower.block(d), js));
+              max[d] = std::max(max[d], read_entry<T>(upper.block(d), js));
+            }
+          }
+
+          return std::make_pair(min, max);
+        };
+
+        const auto compute_bounds = [&](auto sentinel, unsigned int i) {
+          using T = decltype(sentinel);
+
+          if (sparsity_simd_view.row_length(i) == 1)
+            return;
+
+          const auto [min, max] = stencil_bounds(sentinel, i, D2, D2);
+          for (unsigned int d = 0; d < dim; ++d) {
+            write_entry<T>(D2_min.block(d), min[d], i);
+            write_entry<T>(D2_max.block(d), max[d], i);
+          }
+        };
+
+        cpu_simd_loop<Number>(
+            "time_step_parabolic_6c", compute_bounds, 0, n_internal, n_owned);
+
+        D2_min.update_ghost_values();
+        D2_max.update_ghost_values();
+
+        const auto compute_alpha = [&](auto sentinel, unsigned int i) {
+          using T = decltype(sentinel);
+
+          if (sparsity_simd_view.row_length(i) == 1) {
+            write_entry<T>(alpha_, T(0.), i);
+            return;
+          }
+
+          const auto [min, max] = stencil_bounds(sentinel, i, D2_min, D2_max);
+          const auto alpha_0 = T(graph_viscosity_threshold_);
+
+          T alpha_i = T(0.);
+          for (unsigned int d = 0; d < dim; ++d) {
+            const auto minmod =
+                std::max(T(0.), min[d]) - std::max(T(0.), -max[d]);
+            const auto numerator =
+                std::abs(read_entry<T>(D2.block(d), i) - minmod);
+            alpha_i = std::max(
+                alpha_i,
+                safe_division(numerator, read_entry<T>(D1.block(d), i)));
+          }
+          alpha_i = std::max(T(0.), std::min(T(1.), alpha_i) - alpha_0) /
+                    (T(1.) - alpha_0);
+          write_entry<T>(alpha_, alpha_i, i);
+        };
+
+        cpu_simd_loop<Number>(
+            "time_step_parabolic_6d", compute_alpha, 0, n_internal, n_owned);
+
+        alpha_.update_ghost_values();
+
+        /*
+         * Viscous increments of density (temp_dg_) and momentum
+         * (mass_flux_):
+         */
+        const auto compute_viscosity = [&](auto sentinel, unsigned int i) {
+          using T = decltype(sentinel);
+          const auto view = hyperbolic_system_->template view<dim, T>();
+
+          const unsigned int stride_size = sparsity_simd_view.stride_of_row(i);
+          const unsigned int row_length = sparsity_simd_view.row_length(i);
+          if (row_length == 1)
+            return;
+
+          const auto U_n_i = U_n_view.template read_tensor<T>(i);
+          const auto U_i = new_U_view.template read_tensor<T>(i);
+          const auto C_i = read_entry<T>(acoustic_cfl_, i);
+          const auto alpha_i = read_entry<T>(alpha_, i);
+          const auto scaling = T(graph_viscosity_scaling_);
+
+          Tensor<1, problem_dimension, T> V_i;
+          const unsigned int *js = sparsity_simd_view.columns(i) + stride_size;
+          for (unsigned int col_idx = 1; col_idx < row_length;
+               ++col_idx, js += stride_size) {
+            const auto [lambda, lambda_tilde, norm] =
+                wave_speeds(view, U_n_i, i, js, col_idx);
+
+            const auto U_j = new_U_view.template read_tensor<T>(js);
+            const auto C_j = read_entry<T>(acoustic_cfl_, js);
+            const auto alpha_j = read_entry<T>(alpha_, js);
+
+            const auto d_ij = scaling * std::max(T(0.), lambda - lambda_tilde) *
+                              norm *
+                              std::max(T(0.), T(1.) - std::max(C_i, C_j)) *
+                              std::max(alpha_i, alpha_j);
+
+            V_i += d_ij * (U_j - U_i);
+          }
+
+          const auto m_i_inv =
+              lumped_mass_matrix_inverse_view.template read_entry<T>(i);
+          write_entry<T>(temp_dg_, tau * m_i_inv * V_i[0], i);
+          for (unsigned int d = 0; d < dim; ++d)
+            write_entry<T>(mass_flux_.block(d), tau * m_i_inv * V_i[1 + d], i);
+        };
+
+        cpu_simd_loop<Number>("time_step_parabolic_6e",
+                              compute_viscosity,
+                              0,
+                              n_internal,
+                              n_owned);
+
+        const auto apply_viscosity = [&](auto sentinel, unsigned int i) {
+          using T = decltype(sentinel);
+
+          if (sparsity_simd_view.row_length(i) == 1)
+            return;
+
+          auto U_i = new_U_view.template read_tensor<T>(i);
+          U_i[0] += read_entry<T>(temp_dg_, i);
+          for (unsigned int d = 0; d < dim; ++d)
+            U_i[1 + d] += read_entry<T>(mass_flux_.block(d), i);
+          new_U_view.template write_tensor<T>(U_i, i);
+        };
+
+        cpu_simd_loop<Number>(
+            "time_step_parabolic_6f", apply_viscosity, 0, n_internal, n_owned);
+
+        /* The viscous state has to satisfy the boundary conditions again: */
+        apply_boundary_conditions();
       }
 
       {

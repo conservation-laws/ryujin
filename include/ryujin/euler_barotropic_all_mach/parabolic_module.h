@@ -193,6 +193,9 @@ namespace ryujin
       Number tolerance_;
       bool tolerance_linfty_norm_;
 
+      double graph_viscosity_scaling_;
+      double graph_viscosity_threshold_;
+
       //@}
       /**
        * @name Internal data
@@ -243,6 +246,17 @@ namespace ryujin
        * ansatz on a mesh without hanging nodes:
        */
       bool nodal_product_is_diagonal_;
+
+      /*
+       * Vectors of the graph viscosity substep, accessed with the column
+       * indices of the hyperbolic sparsity pattern:
+       */
+      mutable ScalarHostVector<Number> acoustic_cfl_;
+      mutable ScalarHostVector<Number> alpha_;
+      mutable BlockHostVector mean_difference_;
+      mutable BlockHostVector mean_abs_difference_;
+      mutable BlockHostVector mean_difference_min_;
+      mutable BlockHostVector mean_difference_max_;
 
       //@}
       /**
@@ -316,8 +330,9 @@ namespace ryujin
        * implicit flux of the stages that it contains with the explicit
        * weights @p stage_weights_explicit, solve the elliptic problem with
        * the stage data assembled in assemble_stage_data(), implicit weight
-       * @p w_ll and time-step size @p tau, and store the corrected state in
-       * @p new_state_vector.
+       * @p w_ll and time-step size @p tau, apply the optional graph
+       * viscosity substep, and store the corrected state in @p
+       * new_state_vector.
        */
       void step(const StateVector<Number> &old_state_vector,
                 StageVectors stage_state_vectors,
