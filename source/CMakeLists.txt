@@ -41,6 +41,7 @@ set(CORE_SOURCE_FILES
   driver/equation_euler_aeos.cc
   driver/equation_euler_atmospheric.cc
   driver/equation_euler_barotropic.cc
+  driver/equation_euler_barotropic_all_mach.cc
   driver/equation_euler_poisson.cc
   driver/equation_euler_poisson_aeos.cc
   driver/equation_euler_poisson_barotropic.cc
@@ -104,8 +105,9 @@ target_link_libraries(object_core ${EXTERNAL_TARGETS} ${PRIVATE_EXTERNAL_TARGETS
 
 set(OBJECT_TARGETS)
 foreach(_equation
-    euler euler_aeos euler_atmospheric euler_barotropic euler_poisson
-    navier_stokes scalar_conservation scalar_diffusion shallow_water
+    euler euler_aeos euler_atmospheric euler_barotropic
+    euler_barotropic_all_mach euler_poisson navier_stokes
+    scalar_conservation scalar_diffusion shallow_water
     )
   add_subdirectory(${_equation})
   list(APPEND OBJECT_TARGETS object_${_equation})

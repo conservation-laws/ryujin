@@ -132,15 +132,17 @@
   composition [label="TaskComposition", URL="\ref ryujin::TaskComposition"];
   loop        [label="Scheduler", URL="\ref ryujin::Scheduler"];
   simulation  [label="Simulation\<HD, PD\>", URL="\ref ryujin::Simulation"];
-  tasks       [label="Logger | MeshAdaptor | VTUOutput | Quantities | ErrorEvaluation | Checkpointing", URL="\ref ryujin::Interface::Task"];
+  tasks       [label="Logger | MeshAdaptor | VTUOutput | Quantities |
+ErrorEvaluation | Checkpointing", URL="\ref ryujin::Interface::Task"];
 
   ensemble    [label="MPIEnsemble", URL="\ref ryujin::MPIEnsemble"];
   discr       [label="Discretization", URL="\ref ryujin::Discretization"];
   offline     [label="OfflineData", URL="\ref ryujin::OfflineData"];
-  hyperbolic  [label="HyperbolicModule", URL="\ref ryujin::Interface::HyperbolicModule"];
-  parabolic   [label="ParabolicModule", URL="\ref ryujin::Interface::ParabolicModule"];
-  integrator  [label="TimeIntegrator", URL="\ref ryujin::TimeIntegrator"];
-  transfer    [label="SolutionTransfer", URL="\ref ryujin::Interface::SolutionTransfer"];
+  hyperbolic  [label="HyperbolicModule", URL="\ref
+ryujin::Interface::HyperbolicModule"]; parabolic   [label="ParabolicModule",
+URL="\ref ryujin::Interface::ParabolicModule"]; integrator
+[label="TimeIntegrator", URL="\ref ryujin::TimeIntegrator"]; transfer
+[label="SolutionTransfer", URL="\ref ryujin::Interface::SolutionTransfer"];
 
   composition -> simulation;
   composition -> tasks;
@@ -218,7 +220,8 @@
 
 
 /**
- * @defgroup EulerAEOSEquations The Euler Equations with Arbitrary Equation of State
+ * @defgroup EulerAEOSEquations The Euler Equations with Arbitrary Equation of
+ * State
  * @ingroup EquationsLayer
  *
  * This module contains classes and functions related to solving the
@@ -245,6 +248,20 @@
  * This module contains classes and functions related to solving the
  * barotropic Euler equations, where the pressure is a function of the
  * density only (<code>include/ryujin/euler_barotropic</code>).
+ */
+
+
+/**
+ * @defgroup EulerBarotropicAllMachEquations The Barotropic Euler Equations
+ * with an All-Mach Scheme
+ * @ingroup EquationsLayer
+ *
+ * This module contains classes and functions related to an all-Mach IMEX
+ * scheme for the barotropic Euler equations
+ * (<code>include/ryujin/euler_barotropic_all_mach</code>): the mass flux
+ * and the pressure are integrated implicitly by solving an elliptic
+ * problem for the potential, the remaining momentum flux explicitly. The
+ * scheme is described in @cite ryujin-2026-9.
  */
 
 
@@ -302,8 +319,8 @@
 /**
  * @defgroup DriverLayer Driver and Output
  *
- * Setting up and running the simulation, and writing out results. The corresponding headers are found in
- * <code>include/ryujin/driver</code> and
+ * Setting up and running the simulation, and writing out results. The
+ * corresponding headers are found in <code>include/ryujin/driver</code> and
  * <code>include/ryujin/output</code>.
  */
 
@@ -347,20 +364,24 @@
 
   main      [label="main()\nreads \"dimension\" and \"equation\""];
   registry  [label="equations()", URL="\ref ryujin::equations"];
-  equation  [label="{Equation | {<run> run(dim, ...) | <prm> create_parameter_files()}}", URL="\ref ryujin::Equation"];
+  equation  [label="{Equation | {<run> run(dim, ...) | <prm>
+create_parameter_files()}}", URL="\ref ryujin::Equation"];
 
   subgraph cluster_registration {
-    label="EquationRegistration\<HD, PD\>"; URL="\ref ryujin::EquationRegistration";
-    fontname="FreeSans"; style="rounded"; color="gray";
-    constructor [label="constructor(name)", URL="\ref ryujin::EquationRegistration"];
-    run         [label="run_simulation\<dim\>()", URL="\ref ryujin::EquationRegistration"];
-    prm         [label="create_parameter_file\<dim\>()", URL="\ref ryujin::EquationRegistration"];
+    label="EquationRegistration\<HD, PD\>"; URL="\ref
+ryujin::EquationRegistration"; fontname="FreeSans"; style="rounded";
+color="gray"; constructor [label="constructor(name)", URL="\ref
+ryujin::EquationRegistration"]; run         [label="run_simulation\<dim\>()",
+URL="\ref ryujin::EquationRegistration"]; prm
+[label="create_parameter_file\<dim\>()", URL="\ref
+ryujin::EquationRegistration"];
   }
 
-  simulation  [label="Simulation\<HD, PD, dim\>", URL="\ref ryujin::Simulation"];
-  composition [label="TaskComposition\<dim\>\nsees Interface::Simulation", URL="\ref ryujin::TaskComposition"];
-  scheduler   [label="Scheduler::run()", URL="\ref ryujin::Scheduler"];
-  write       [label="write_parameter_files()", URL="\ref ryujin::write_parameter_files"];
+  simulation  [label="Simulation\<HD, PD, dim\>", URL="\ref
+ryujin::Simulation"]; composition [label="TaskComposition\<dim\>\nsees
+Interface::Simulation", URL="\ref ryujin::TaskComposition"]; scheduler
+[label="Scheduler::run()", URL="\ref ryujin::Scheduler"]; write
+[label="write_parameter_files()", URL="\ref ryujin::write_parameter_files"];
 
   registry -> constructor [label="inserts Equation", dir="back"];
   main -> registry [label="at(equation)"];
@@ -419,17 +440,19 @@
         color="black", fillcolor="white", style="filled"];
   edge [color="black",fontname="FreeSans",fontsize=11];
 
-  select    [label="select the active tasks:\nrequired tasks, then the tasks\nof the run time parameter \"tasks\""];
-  setup     [label="{initialize() | start() | prepare()}", URL="\ref ryujin::Interface::Task"];
-  pre_step  [label="{TaskPhase::pre_step | VTUOutput, Quantities,\nErrorEvaluation}", URL="\ref ryujin::TaskPhase"];
-  final     [label="t \>= t_final?", shape=diamond];
-  adapt     [label="{TaskPhase::adapt | MeshAdaptor}", URL="\ref ryujin::TaskPhase"];
-  changed   [label="prepare_required?", shape=diamond];
+  select    [label="select the active tasks:\nrequired tasks, then the tasks\nof
+the run time parameter \"tasks\""]; setup     [label="{initialize() | start() |
+prepare()}", URL="\ref ryujin::Interface::Task"]; pre_step
+[label="{TaskPhase::pre_step | VTUOutput, Quantities,\nErrorEvaluation}",
+URL="\ref ryujin::TaskPhase"]; final     [label="t \>= t_final?",
+shape=diamond]; adapt     [label="{TaskPhase::adapt | MeshAdaptor}", URL="\ref
+ryujin::TaskPhase"]; changed   [label="prepare_required?", shape=diamond];
   prepare   [label="prepare()", URL="\ref ryujin::Interface::Task"];
-  step      [label="{TaskPhase::step | Simulation (chooses tau)}", URL="\ref ryujin::TaskPhase"];
-  advance   [label="t += tau,\nsynchronize wall time"];
-  post_step [label="{TaskPhase::post_step | Logger, Checkpointing}", URL="\ref ryujin::TaskPhase"];
-  finalize  [label="finalize()\nin reverse order", URL="\ref ryujin::Interface::Task"];
+  step      [label="{TaskPhase::step | Simulation (chooses tau)}", URL="\ref
+ryujin::TaskPhase"]; advance   [label="t += tau,\nsynchronize wall time"];
+  post_step [label="{TaskPhase::post_step | Logger, Checkpointing}", URL="\ref
+ryujin::TaskPhase"]; finalize  [label="finalize()\nin reverse order", URL="\ref
+ryujin::Interface::Task"];
 
   select -> setup;
   setup -> pre_step;
