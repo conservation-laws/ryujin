@@ -168,14 +168,17 @@ namespace ryujin
       const auto n_owned_cg =
           diagonal_vector.get_partitioner()->locally_owned_size();
 
+      /*
+       * Constrained degrees of freedom have a zero diagonal entry, set
+       * it to one:
+       */
       const auto body_invert = [&](auto sentinel, const unsigned int i) {
-        constexpr Number eps = std::numeric_limits<Number>::epsilon();
         using T = decltype(sentinel);
         const auto m_i = read_entry<T>(diagonal_vector, i);
-        constexpr auto gt = dealii::SIMDComparison::greater_than;
-        const auto m_i_inv = dealii::compare_and_apply_mask<gt>(
-            std::abs(m_i), T(eps), Number(1.) / m_i, T(1.));
-        write_entry<T>(diagonal_vector, m_i_inv, i);
+        constexpr auto eq = dealii::SIMDComparison::equal;
+        const auto d_i =
+            dealii::compare_and_apply_mask<eq>(m_i, T(0.), T(1.), m_i);
+        write_entry<T>(diagonal_vector, Number(1.) / d_i, i);
       };
       cpu_simd_loop<Number>("", body_invert, 0, n_owned_cg, n_owned_cg);
     }
