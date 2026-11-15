@@ -1,0 +1,63 @@
+subsection A - Scheduler
+  set basename          = degond_riemann-1d-gsa_imex22-cg
+  set tasks             = error evaluation
+  set final time        = 0.05
+  set timer granularity = 0.05
+end
+
+subsection B - Equation
+  set dimension                    = 1
+  set equation                     = euler barotropic all mach
+  set barotropic equation of state = isentropic
+
+  subsection cutoff
+    set a max       = 1.5
+    set mach number = 0.05
+  end
+
+  subsection isentropic
+    set k     = 1
+    set gamma = 2
+  end
+end
+
+subsection C - Discretization
+  set finite element ansatz = cG Q1
+  set geometry              = rectangular domain
+  set mesh refinement       = 0
+
+  subsection rectangular domain
+    set position bottom left     = 0
+    set position top right       = 1
+    set subdivisions x           = 200
+    set boundary condition left  = periodic
+    set boundary condition right = periodic
+  end
+end
+
+subsection E - InitialValues
+  set configuration = degond riemann problem
+  set direction     = 1
+  set position      = 0
+end
+
+subsection G - ParabolicModule
+  set use multigrid = false
+  set tolerance     = 1e-12
+end
+
+subsection H - TimeIntegrator
+  set cfl min               = 0.3
+  set cfl max               = 0.3
+  set cfl recovery strategy = none
+  set time stepping scheme  = gsa imex 22
+end
+
+subsection K - ErrorEvaluation
+  set error quantities = rho, m
+  set error normalize  = true
+end
+
+subsection M - Logger
+  set terminal update interval = 0
+end
