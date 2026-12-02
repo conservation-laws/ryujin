@@ -167,6 +167,41 @@ namespace ryujin
 
       //@}
 
+      /**
+       * Apply boundary conditions, see
+       * EulerBarotropic::HyperbolicSystemView::apply_boundary_conditions().
+       *
+       * The dynamic boundary conditions use the Riemann invariants of the
+       * full system, i.e., the sound speed full_speed_of_sound(). The
+       * Riemann invariants of the restricted pressure would turn a
+       * velocity mismatch at the boundary into a density perturbation of
+       * order one, which is ill-prepared at low Mach numbers.
+       *
+       * @note Dynamic boundary conditions are only available on the host.
+       */
+      template <typename Lambda>
+      DEAL_II_HOST_DEVICE state_type
+      apply_boundary_conditions(dealii::types::boundary_id id,
+                                const state_type &U,
+                                const dealii::Tensor<1, dim, Number> &normal,
+                                const Lambda &get_dirichlet_data) const
+      {
+        if (id != Boundary::dynamic)
+          return Base::apply_boundary_conditions(
+              id, U, normal, get_dirichlet_data);
+
+        if constexpr (std::is_same_v<MemorySpace, dealii::MemorySpace::Host>) {
+          const auto A = [&](const double rho) {
+            return double(full_speed_of_sound(Number(rho)));
+          };
+          return Base::dynamic_boundary_conditions(
+              U, normal, get_dirichlet_data, A);
+        } else {
+          Assert(false, dealii::ExcNotImplemented());
+          return U;
+        }
+      }
+
     private:
       template <typename F>
       Number apply(const Number &rho, const F &f) const
