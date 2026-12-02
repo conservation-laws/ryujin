@@ -81,6 +81,7 @@ option(DENORMALS_ARE_ZERO "Set the \"denormals are zero\" and \"flush to zero\" 
 option(WITH_DEAL_II_THREADS "Enable deal.II threading support" OFF)
 
 option(CMAKE_INSTALL_RPATH_USE_LINK_PATH "Set the rpath of the library to the external link paths on installation" ON)
+mark_as_advanced(CMAKE_INSTALL_RPATH_USE_LINK_PATH)
 
 #
 # External packages:
@@ -240,6 +241,10 @@ if(WITH_FTXUI)
   set(FTXUI_ENABLE_INSTALL OFF CACHE BOOL "" FORCE)
   set(FTXUI_QUIET ON CACHE BOOL "" FORCE)
   add_subdirectory(ftxui EXCLUDE_FROM_ALL)
+  # Hide the cache variables of the bundled FTXUI library:
+  get_cmake_property(_cache_variables CACHE_VARIABLES)
+  list(FILTER _cache_variables INCLUDE REGEX "^FTXUI_")
+  mark_as_advanced(${_cache_variables} CLANG_TIDY_EXE iwyu_path)
   # The static FTXUI libraries end up in the shared library libryujin.so:
   set_target_properties(screen dom component PROPERTIES
     POSITION_INDEPENDENT_CODE ON
