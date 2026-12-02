@@ -396,6 +396,17 @@ namespace ryujin
       for (const auto &[left, value] : periodic_faces) {
         const auto &[right, orientation] = value;
 
+        /*
+         * The periodic face map also pairs every active child face of a
+         * refined face with the coarser partner face. Skip these entries:
+         * make_periodicity_constraints() would identify the non-matching
+         * faces one to one and create cyclic constraints. The constraints
+         * are created from the opposite entry that pairs the coarse face
+         * with the refined (parent) face.
+         */
+        if (left.first->level() > right.first->level())
+          continue;
+
         typename DoFHandler<dim>::cell_iterator dof_cell_left(
             &left.first->get_triangulation(),
             left.first->level(),
