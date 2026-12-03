@@ -364,8 +364,12 @@ namespace ryujin
 
     /*
      * Implicit step: at time t -> t + 2 * tau. The step is performed with
-     * the full step size; a restart passes through.
+     * the full step size; a restart passes through. The result of the
+     * explicit step is not prepared yet, but the implicit step requires
+     * a prepared state (boundary values, ghost values and precomputed
+     * values):
      */
+    module.prepare_state_vector(new_state_vector, t + tau);
     implicit_step(new_state_vector, temp, t, Number(2.) * tau, tau_max);
 
     /* Second explicit step: at time t + tau -> t + 2 * tau */
