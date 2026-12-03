@@ -10,11 +10,33 @@
 #include <ryujin/typed/initial_state.h>
 
 #include <numbers>
+#include <utility>
 
 namespace ryujin
 {
   namespace EulerInitialStates
   {
+    /**
+     * Return the angular velocity \f$u_\varphi(r)\f$ and the pressure
+     * \f$p_1(r)\f$ of the Gresho vortex, see GreshoVortex.
+     */
+    template <typename Number>
+    std::pair<Number, Number> gresho_vortex_profile(const Number r)
+    {
+      Number u_phi = Number(0.);
+      Number p_1 = Number(-2.) + Number(4.) * std::numbers::ln2_v<Number>;
+      if (r < Number(0.2)) {
+        u_phi = Number(5.) * r;
+        p_1 = Number(12.5) * r * r;
+      } else if (r < Number(0.4)) {
+        const Number s = Number(5.) * r;
+        u_phi = Number(2.) - s;
+        p_1 = Number(0.5) * s * s + Number(4.) * (Number(1.) - s + std::log(s));
+      }
+      return {u_phi, p_1};
+    }
+
+
     /**
      * The Gresho vortex: a stationary solution of the incompressible
      * Euler equations with density \f$\rho = 1\f$, the angular velocity
@@ -56,13 +78,17 @@ namespace ryujin
           , hyperbolic_system_(hyperbolic_system)
       {
         gamma_ = 1.4;
-        if constexpr (!Concept::HasGamma<View>) {
-          this->add_parameter("gamma", gamma_, "The ratio of specific heats");
-        }
-
         mach_number_ = 0.001;
-        this->add_parameter(
-            "mach number", mach_number_, "Maximal Mach number of the vortex");
+        if constexpr (Concept::HasEnergyEquation<View>) {
+          if constexpr (!Concept::HasGamma<View>) {
+            this->add_parameter("gamma", gamma_, "The ratio of specific heats");
+          }
+          if constexpr (!Concept::HasMachNumber<View>) {
+            this->add_parameter("mach number",
+                                mach_number_,
+                                "Maximal Mach number of the vortex");
+          }
+        }
 
         advection_velocity_ = 0.;
         this->add_parameter("advection velocity",
@@ -80,6 +106,10 @@ namespace ryujin
           gamma_ = view.gamma();
         }
 
+        if constexpr (Concept::HasMachNumber<View>) {
+          mach_number_ = view.mach_number();
+        }
+
         state_type primitive_state;
         primitive_state[0] = Number(1.);
 
@@ -88,17 +118,7 @@ namespace ryujin
           const Number y = point[1];
           const Number r = std::sqrt(x * x + y * y);
 
-          Number u_phi = Number(0.);
-          Number p_1 = Number(-2.) + Number(4.) * std::numbers::ln2_v<Number>;
-          if (r < Number(0.2)) {
-            u_phi = Number(5.) * r;
-            p_1 = Number(12.5) * r * r;
-          } else if (r < Number(0.4)) {
-            u_phi = Number(2.) - Number(5.) * r;
-            p_1 = Number(12.5) * r * r +
-                  Number(4.) *
-                      (Number(1.) - Number(5.) * r + std::log(Number(5.) * r));
-          }
+          const auto [u_phi, p_1] = gresho_vortex_profile(r);
 
           primitive_state[1] = advection_velocity_;
           if (r > Number(0.)) {
