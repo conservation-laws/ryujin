@@ -793,7 +793,8 @@ namespace ryujin
 
     inline HyperbolicSystem::HyperbolicSystem(const std::string &subsection)
         : Interface::HyperbolicSystem(
-              "Compressible atmospheric Euler equations",
+              "Compressible Euler equations (polytropic gas EOS, "
+              "well balanced, potential temperature)",
               {{{"rho", "m", "rho_theta"},
                 {"rho", "m_1", "m_2", "rho_theta"},
                 {"rho", "m_1", "m_2", "m_3", "rho_theta"}}},
