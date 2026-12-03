@@ -6,6 +6,7 @@
 #pragma once
 
 #include <ryujin/base/compile_time_options.h>
+#include <ryujin/concept/euler_view.h>
 #include <ryujin/typed/initial_state.h>
 
 namespace ryujin
@@ -45,7 +46,7 @@ namespace ryujin
 
         jet_state_[0] = 5.0;
         jet_state_[1] = 30.0;
-        if constexpr (View::have_energy_equation)
+        if constexpr (Concept::HasEnergyEquation<View>)
           jet_state_[2] = 0.4127;
         this->add_parameter(
             "primitive jet state",
@@ -55,7 +56,7 @@ namespace ryujin
 
         ambient_state_[0] = 5.0;
         ambient_state_[1] = 0.0;
-        if constexpr (View::have_energy_equation)
+        if constexpr (Concept::HasEnergyEquation<View>)
           ambient_state_[2] = 0.4127;
         this->add_parameter(
             "primitive ambient right",

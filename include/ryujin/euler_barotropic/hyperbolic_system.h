@@ -365,17 +365,6 @@ namespace ryujin
 
       //@}
       /**
-       * @name Constexpr booleans used in the EulerInitialStates namespace
-       */
-      //@{
-
-      static constexpr bool have_gamma = false;
-      static constexpr bool have_covolume_constant = false;
-      static constexpr bool have_energy_equation = false;
-      static constexpr bool have_mach_number = false;
-
-      //@}
-      /**
        * @name Computing derived physical quantities
        */
       //@{
@@ -403,23 +392,24 @@ namespace ryujin
 
       /**
        * For a given (1+dim dimensional) barotropic state vector
-       * <code>U</code>, compute and return the total energy of the system.
+       * <code>U</code> and its specific internal energy \f$e(\rho)\f$,
+       * compute and return the entropy (the total energy)
        * \f[
-       *   \eta = \rho e(\rho) + \frac12\rho&{-1}|\vec m|^2
+       *   \eta = \rho e(\rho) + \frac12\rho^{-1}|\vec m|^2.
        * \f]
        */
-      DEAL_II_HOST_DEVICE Number total_energy(
+      DEAL_II_HOST_DEVICE Number mathematical_entropy(
           const state_type &U, const Number &specific_internal_energy) const;
 
       /**
        * For a given (1+dim dimensional) barotropic state vector
        * <code>U</code>, compute and return the derivative \f$\eta'\f$ of
-       * the total energy.
+       * the entropy.
        */
       DEAL_II_HOST_DEVICE state_type
-      total_energy_derivative(const state_type &U,
-                              const Number &specific_internal_energy,
-                              const Number &pressure) const;
+      mathematical_entropy_derivative(const state_type &U,
+                                      const Number &specific_internal_energy,
+                                      const Number &pressure) const;
 
       /**
        * Returns whether the state @p U is admissible. If @p U is a
@@ -849,7 +839,7 @@ namespace ryujin
 
     template <int dim, typename Number, typename MemorySpace>
     DEAL_II_HOST_DEVICE_ALWAYS_INLINE Number
-    HyperbolicSystemView<dim, Number, MemorySpace>::total_energy(
+    HyperbolicSystemView<dim, Number, MemorySpace>::mathematical_entropy(
         const state_type &U, const Number &specific_internal_energy) const
     {
       const auto rho = density(U);
@@ -863,10 +853,11 @@ namespace ryujin
 
     template <int dim, typename Number, typename MemorySpace>
     DEAL_II_HOST_DEVICE_ALWAYS_INLINE auto
-    HyperbolicSystemView<dim, Number, MemorySpace>::total_energy_derivative(
-        const state_type &U,
-        const Number &specific_internal_energy,
-        const Number &pressure) const -> state_type
+    HyperbolicSystemView<dim, Number, MemorySpace>::
+        mathematical_entropy_derivative(const state_type &U,
+                                        const Number &specific_internal_energy,
+                                        const Number &pressure) const
+        -> state_type
     {
       const auto rho = density(U);
       const auto rho_inverse = ScalarNumber(1.) / rho;

@@ -6,6 +6,7 @@
 #pragma once
 
 #include <ryujin/base/compile_time_options.h>
+#include <ryujin/concept/euler_view.h>
 #include <ryujin/typed/initial_state.h>
 
 #include <cmath>
@@ -102,7 +103,7 @@ namespace ryujin
           const auto &[rho, u, p] = primitive_state;
           conserved_state[0] = rho;
           conserved_state[1] = rho * u;
-          if constexpr (View::have_energy_equation)
+          if constexpr (Concept::HasEnergyEquation<View>)
             conserved_state[dim + 1] = p / ScalarNumber(5. / 3. - 1.) +
                                        ScalarNumber(0.5) * rho * u * u;
         }

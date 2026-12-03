@@ -7,6 +7,7 @@
 #pragma once
 
 #include <ryujin/base/compile_time_options.h>
+#include <ryujin/concept/euler_view.h>
 #include <ryujin/euler_aeos/nasg_riemann_solver.h>
 #include <ryujin/typed/initial_state.h>
 
@@ -63,8 +64,8 @@ namespace ryujin
        * remains well defined if a vacuum is formed.
        */
       static constexpr EulerAEOS::NASGRiemannSolverOptions
-          riemann_solver_options{.covolume = View::have_covolume_constant,
-                                 .pinf = View::have_covolume_constant,
+          riemann_solver_options{.covolume = Concept::HasCovolume<View>,
+                                 .pinf = Concept::HasCovolume<View>,
                                  .safe_division = true,
                                  .variable_gamma = false};
 
@@ -84,7 +85,7 @@ namespace ryujin
                             "/exact riemann solution/riemann solver")
       {
         gamma_ = 1.4;
-        if constexpr (!View::have_gamma) {
+        if constexpr (!Concept::HasGamma<View>) {
           this->add_parameter("gamma", gamma_, "The ratio of specific heats");
         }
 
@@ -105,13 +106,13 @@ namespace ryujin
         // Convert the primitive states to a full Riemann solution:
         const auto prepare_riemann_data = [&]() {
           const auto view = hyperbolic_system_.template view<dim, Number>();
-          if constexpr (View::have_gamma) {
+          if constexpr (Concept::HasGamma<View>) {
             gamma_ = view.gamma();
           }
 
           riemann_solver_.set_gamma(gamma_);
 
-          if constexpr (View::have_covolume_constant) {
+          if constexpr (Concept::HasCovolume<View>) {
             riemann_solver_.set_equation_of_state(
                 view.eos_covolume_constant(),
                 view.eos_interpolation_pinfty(),

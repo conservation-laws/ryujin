@@ -6,6 +6,7 @@
 #pragma once
 
 #include <ryujin/base/compile_time_options.h>
+#include <ryujin/concept/euler_view.h>
 #include <ryujin/typed/initial_state.h>
 
 #include <deal.II/base/function_parser.h>
@@ -58,7 +59,7 @@ namespace ryujin
                               "z-component of the velocity");
         }
 
-        if constexpr (View::have_energy_equation) {
+        if constexpr (Concept::HasEnergyEquation<View>) {
           pressure_expression_ = "1.0";
           this->add_parameter("pressure expression",
                               pressure_expression_,
@@ -80,7 +81,7 @@ namespace ryujin
             velocity_y_function_ = std::make_unique<FP>(velocity_y_expression_);
           if constexpr (dim > 2)
             velocity_z_function_ = std::make_unique<FP>(velocity_z_expression_);
-          if constexpr (View::have_energy_equation)
+          if constexpr (Concept::HasEnergyEquation<View>)
             pressure_function_ = std::make_unique<FP>(pressure_expression_);
         };
 
@@ -108,7 +109,7 @@ namespace ryujin
           full_primitive_state[3] = velocity_z_function_->value(point);
         }
 
-        if constexpr (View::have_energy_equation) {
+        if constexpr (Concept::HasEnergyEquation<View>) {
           pressure_function_->set_time(t);
           full_primitive_state[1 + dim] = pressure_function_->value(point);
         }

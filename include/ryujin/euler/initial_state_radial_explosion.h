@@ -6,6 +6,7 @@
 #pragma once
 
 #include <ryujin/base/compile_time_options.h>
+#include <ryujin/concept/euler_view.h>
 #include <ryujin/typed/initial_state.h>
 
 namespace ryujin
@@ -42,7 +43,7 @@ namespace ryujin
           , hyperbolic_system_(hyperbolic_system)
       {
         mach_number_ = 1.;
-        if constexpr (!View::have_mach_number) {
+        if constexpr (!Concept::HasMachNumber<View>) {
           this->add_parameter("mach number",
                               mach_number_,
                               "Mach number epsilon of the perturbation");
@@ -53,7 +54,7 @@ namespace ryujin
       {
         const auto view = hyperbolic_system_.template view<dim, Number>();
 
-        if constexpr (View::have_mach_number) {
+        if constexpr (Concept::HasMachNumber<View>) {
           mach_number_ = view.mach_number();
         }
 
@@ -71,7 +72,7 @@ namespace ryujin
           for (unsigned int d = 0; d < dim; ++d)
             primitive_state[1 + d] = -beta * point[d] / (rho * r);
 
-        if constexpr (View::have_energy_equation)
+        if constexpr (Concept::HasEnergyEquation<View>)
           primitive_state[dim + 1] = rho;
 
         return view.from_primitive_state(primitive_state);
