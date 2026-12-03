@@ -38,6 +38,30 @@ namespace ryujin
    * @pre The @p old_state_vector has to be prepared with
    * Interface::HyperbolicModule::prepare_state_vector().
    *
+   * @note As an example, step_runge_kutta() performs the following calls
+   * for IMEX33, where U0 is the old and U3 the new state vector and W is
+   * the hyperbolic prediction (the stage vectors and weights are elided):
+   * @code
+   * HyperbolicModule::forward_euler_step(U0 -> W)
+   * ParabolicModule::backward_euler_step(W -> U1)
+   * HyperbolicModule::prepare_state_vector(U1)
+   * HyperbolicModule::forward_euler_step(U1 -> W)
+   * ParabolicModule::backward_euler_step(W -> U2)
+   * HyperbolicModule::prepare_state_vector(U2)
+   * HyperbolicModule::forward_euler_step(U2 -> W)
+   * ParabolicModule::stage_combination_step(W -> U3)
+   * @endcode
+   * In summary:
+   *  - Prepared are the old state vector and every stage that is the old
+   *    state of a forward_euler_step() (U1, U2). step_strang() also
+   *    prepares the result of each substep before the next substep.
+   *  - Not prepared are the hyperbolic prediction W, the stages of a
+   *    diagonally implicit scheme, and the new state vector.
+   *  - ParabolicModule::prepare_state_vector() is not called within a
+   *    step. The caller calls it, followed by
+   *    HyperbolicModule::prepare_state_vector(), on the old state vector
+   *    before and on the new state vector after the step.
+   *
    * @ingroup MeshAndOfflineData
    */
   //@{
