@@ -112,7 +112,7 @@ namespace ryujin
             primitive_state[dim + 1] = p_0 + p_1;
         }
 
-        return view.from_primitive_state(primitive_state);
+        return view.from_initial_state(primitive_state);
       }
 
     private:

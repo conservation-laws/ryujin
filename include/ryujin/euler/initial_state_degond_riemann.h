@@ -97,7 +97,7 @@ namespace ryujin
         if constexpr (Concept::HasEnergyEquation<View>)
           primitive_state[dim + 1] = pressure_;
 
-        return view.from_primitive_state(primitive_state);
+        return view.from_initial_state(primitive_state);
       }
 
     private:
