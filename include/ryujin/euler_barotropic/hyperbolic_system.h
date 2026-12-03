@@ -363,6 +363,30 @@ namespace ryujin
         }
       }
 
+      /**
+       * For a given density \f$\rho\f$ return the <i>specific</i>
+       * internal energy \f$e\f$, the pressure \f$p\f$, and the sound
+       * speed \f$a\f$, see
+       * BarotropicEquationOfState::thermodynamic_quantities().
+       */
+      std::array<Number, 3> beos_evaluate(const Number &rho) const
+      {
+        const auto &beos = barotropic_equation_of_state_;
+
+        if constexpr (std::is_same_v<ScalarNumber, Number>) {
+          const auto [e, p, a] = beos->thermodynamic_quantities(rho);
+          return {ScalarNumber(e), ScalarNumber(p), ScalarNumber(a)};
+        } else {
+          std::array<Number, 3> result;
+          for (unsigned int k = 0; k < Number::size(); ++k) {
+            const auto values = beos->thermodynamic_quantities(rho[k]);
+            for (unsigned int c = 0; c < 3; ++c)
+              result[c][k] = ScalarNumber(values[c]);
+          }
+          return result;
+        }
+      }
+
       //@}
       /**
        * @name Computing derived physical quantities
@@ -813,10 +837,8 @@ namespace ryujin
           const auto U_i = U_view.template read_tensor<T>(i);
           const auto rho_i = view.density(U_i);
 
-          /* Calls into the selected equation of state: */
-          const auto e_i = view.beos_specific_internal_energy(rho_i);
-          const auto p_i = view.beos_pressure(rho_i);
-          const auto a_i = view.beos_speed_of_sound(rho_i);
+          /* A single call into the selected equation of state: */
+          const auto [e_i, p_i, a_i] = view.beos_evaluate(rho_i);
 
           const precomputed_type prec_i{e_i, p_i, a_i};
           precomputed_view.template write_tensor<T>(prec_i, i);
