@@ -326,17 +326,6 @@ namespace ryujin
 
       //@}
       /**
-       * @name Constexpr booleans used in the EulerInitialStates namespace
-       */
-      //@{
-
-      static constexpr bool have_gamma = true;
-      static constexpr bool have_covolume_constant = false;
-      static constexpr bool have_energy_equation = true;
-      static constexpr bool have_mach_number = false;
-
-      //@}
-      /**
        * @name Computing derived physical quantities
        */
       //@{

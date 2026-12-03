@@ -80,8 +80,8 @@ constexpr Quantity quantities[]{
     {"density", 1},
     {"filter_vacuum_density", 1},
     {"momentum", dim},
-    {"total_energy", 1},
-    {"total_energy_derivative", problem_dimension},
+    {"mathematical_entropy", 1},
+    {"mathematical_entropy_derivative", problem_dimension},
     {"is_admissible", 1},
     {"f", problem_dimension * dim},
     {"flux_divergence", problem_dimension},
@@ -140,10 +140,10 @@ compute_quantities(const View &view,
       result[k++] = momentum[d];
   }
 
-  result[k++] = view.total_energy(U, e);
+  result[k++] = view.mathematical_entropy(U, e);
 
   {
-    const auto derivative = view.total_energy_derivative(U, e, p);
+    const auto derivative = view.mathematical_entropy_derivative(U, e, p);
     for (unsigned int d = 0; d < problem_dimension; ++d)
       result[k++] = derivative[d];
   }

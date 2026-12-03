@@ -5,7 +5,7 @@ interpolatory covolume: 0.0000000000e+00
 dim = 1
 density = 1.4000000000e+00
 momentum = 4.2000000000e+00
-total_energy = 8.8000000000e+00
+mathematical_entropy = 8.8000000000e+00
 internal_energy = 2.5000000000e+00
 internal_energy_derivative = 4.5000000000e+00 -3.0000000000e+00 1.0000000000e+00
 specific_entropy = 1.5608485265e+00
@@ -18,7 +18,7 @@ interpolatory covolume: 0.0000000000e+00
 dim = 2
 density = 1.4000000000e+00
 momentum = 4.2000000000e+00 0.0000000000e+00
-total_energy = 8.8000000000e+00
+mathematical_entropy = 8.8000000000e+00
 internal_energy = 2.5000000000e+00
 internal_energy_derivative = 4.5000000000e+00 -3.0000000000e+00 0.0000000000e+00 1.0000000000e+00
 specific_entropy = 1.5608485265e+00
@@ -31,7 +31,7 @@ interpolatory covolume: 0.0000000000e+00
 dim = 3
 density = 1.4000000000e+00
 momentum = 4.2000000000e+00 0.0000000000e+00 0.0000000000e+00
-total_energy = 8.8000000000e+00
+mathematical_entropy = 8.8000000000e+00
 internal_energy = 2.5000000000e+00
 internal_energy_derivative = 4.5000000000e+00 -3.0000000000e+00 0.0000000000e+00 0.0000000000e+00 1.0000000000e+00
 specific_entropy = 1.5608485265e+00
@@ -47,7 +47,7 @@ interpolatory covolume: 0.0000000000e+00
 dim = 1
 density = 1.3999999762e+00
 momentum = 4.1999998093e+00
-total_energy = 8.8000001907e+00
+mathematical_entropy = 8.8000001907e+00
 internal_energy = 2.5000009537e+00
 internal_energy_derivative = 4.5000000000e+00 -3.0000000000e+00 1.0000000000e+00
 specific_entropy = 1.5608491898e+00
@@ -60,7 +60,7 @@ interpolatory covolume: 0.0000000000e+00
 dim = 2
 density = 1.3999999762e+00
 momentum = 4.1999998093e+00 0.0000000000e+00
-total_energy = 8.8000001907e+00
+mathematical_entropy = 8.8000001907e+00
 internal_energy = 2.5000009537e+00
 internal_energy_derivative = 4.5000000000e+00 -3.0000000000e+00 0.0000000000e+00 1.0000000000e+00
 specific_entropy = 1.5608491898e+00
@@ -73,7 +73,7 @@ interpolatory covolume: 0.0000000000e+00
 dim = 3
 density = 1.3999999762e+00
 momentum = 4.1999998093e+00 0.0000000000e+00 0.0000000000e+00
-total_energy = 8.8000001907e+00
+mathematical_entropy = 8.8000001907e+00
 internal_energy = 2.5000009537e+00
 internal_energy_derivative = 4.5000000000e+00 -3.0000000000e+00 0.0000000000e+00 0.0000000000e+00 1.0000000000e+00
 specific_entropy = 1.5608491898e+00
@@ -89,7 +89,7 @@ interpolatory covolume: 0.0000000000e+00
 dim = 1
 density = 1.9000000000e+00
 momentum = 5.7000000000e+00
-total_energy = 9.6611111111e+00
+mathematical_entropy = 9.6611111111e+00
 internal_energy = 1.1111111111e+00
 internal_energy_derivative = 4.5000000000e+00 -3.0000000000e+00 1.0000000000e+00
 specific_entropy = 3.2819023037e-01
@@ -102,7 +102,7 @@ interpolatory covolume: 0.0000000000e+00
 dim = 2
 density = 1.9000000000e+00
 momentum = 5.7000000000e+00 0.0000000000e+00
-total_energy = 9.6611111111e+00
+mathematical_entropy = 9.6611111111e+00
 internal_energy = 1.1111111111e+00
 internal_energy_derivative = 4.5000000000e+00 -3.0000000000e+00 0.0000000000e+00 1.0000000000e+00
 specific_entropy = 3.2819023037e-01
@@ -115,7 +115,7 @@ interpolatory covolume: 0.0000000000e+00
 dim = 3
 density = 1.9000000000e+00
 momentum = 5.7000000000e+00 0.0000000000e+00 0.0000000000e+00
-total_energy = 9.6611111111e+00
+mathematical_entropy = 9.6611111111e+00
 internal_energy = 1.1111111111e+00
 internal_energy_derivative = 4.5000000000e+00 -3.0000000000e+00 0.0000000000e+00 0.0000000000e+00 1.0000000000e+00
 specific_entropy = 3.2819023037e-01
@@ -131,7 +131,7 @@ interpolatory covolume: 0.0000000000e+00
 dim = 1
 density = 1.8999999762e+00
 momentum = 5.6999998093e+00
-total_energy = 9.6611108780e+00
+mathematical_entropy = 9.6611108780e+00
 internal_energy = 1.1111106873e+00
 internal_energy_derivative = 4.5000000000e+00 -3.0000000000e+00 1.0000000000e+00
 specific_entropy = 3.2819014788e-01
@@ -144,7 +144,7 @@ interpolatory covolume: 0.0000000000e+00
 dim = 2
 density = 1.8999999762e+00
 momentum = 5.6999998093e+00 0.0000000000e+00
-total_energy = 9.6611108780e+00
+mathematical_entropy = 9.6611108780e+00
 internal_energy = 1.1111106873e+00
 internal_energy_derivative = 4.5000000000e+00 -3.0000000000e+00 0.0000000000e+00 1.0000000000e+00
 specific_entropy = 3.2819014788e-01
@@ -157,7 +157,7 @@ interpolatory covolume: 0.0000000000e+00
 dim = 3
 density = 1.8999999762e+00
 momentum = 5.6999998093e+00 0.0000000000e+00 0.0000000000e+00
-total_energy = 9.6611108780e+00
+mathematical_entropy = 9.6611108780e+00
 internal_energy = 1.1111106873e+00
 internal_energy_derivative = 4.5000000000e+00 -3.0000000000e+00 0.0000000000e+00 0.0000000000e+00 1.0000000000e+00
 specific_entropy = 3.2819014788e-01
@@ -173,7 +173,7 @@ interpolatory covolume: 1.0000000000e-01
 dim = 1
 density = 1.4000000000e+00
 momentum = 4.2000000000e+00
-total_energy = 8.8000000000e+00
+mathematical_entropy = 8.8000000000e+00
 internal_energy = 2.5000000000e+00
 internal_energy_derivative = 4.5000000000e+00 -3.0000000000e+00 1.0000000000e+00
 specific_entropy = 1.4694680208e+00
@@ -186,7 +186,7 @@ interpolatory covolume: 1.0000000000e-01
 dim = 2
 density = 1.4000000000e+00
 momentum = 4.2000000000e+00 0.0000000000e+00
-total_energy = 8.8000000000e+00
+mathematical_entropy = 8.8000000000e+00
 internal_energy = 2.5000000000e+00
 internal_energy_derivative = 4.5000000000e+00 -3.0000000000e+00 0.0000000000e+00 1.0000000000e+00
 specific_entropy = 1.4694680208e+00
@@ -199,7 +199,7 @@ interpolatory covolume: 1.0000000000e-01
 dim = 3
 density = 1.4000000000e+00
 momentum = 4.2000000000e+00 0.0000000000e+00 0.0000000000e+00
-total_energy = 8.8000000000e+00
+mathematical_entropy = 8.8000000000e+00
 internal_energy = 2.5000000000e+00
 internal_energy_derivative = 4.5000000000e+00 -3.0000000000e+00 0.0000000000e+00 0.0000000000e+00 1.0000000000e+00
 specific_entropy = 1.4694680208e+00
@@ -215,7 +215,7 @@ interpolatory covolume: 1.0000000149e-01
 dim = 1
 density = 1.3999999762e+00
 momentum = 4.1999998093e+00
-total_energy = 8.8000001907e+00
+mathematical_entropy = 8.8000001907e+00
 internal_energy = 2.5000009537e+00
 internal_energy_derivative = 4.5000000000e+00 -3.0000000000e+00 1.0000000000e+00
 specific_entropy = 1.4694684744e+00
@@ -228,7 +228,7 @@ interpolatory covolume: 1.0000000149e-01
 dim = 2
 density = 1.3999999762e+00
 momentum = 4.1999998093e+00 0.0000000000e+00
-total_energy = 8.8000001907e+00
+mathematical_entropy = 8.8000001907e+00
 internal_energy = 2.5000009537e+00
 internal_energy_derivative = 4.5000000000e+00 -3.0000000000e+00 0.0000000000e+00 1.0000000000e+00
 specific_entropy = 1.4694684744e+00
@@ -241,7 +241,7 @@ interpolatory covolume: 1.0000000149e-01
 dim = 3
 density = 1.3999999762e+00
 momentum = 4.1999998093e+00 0.0000000000e+00 0.0000000000e+00
-total_energy = 8.8000001907e+00
+mathematical_entropy = 8.8000001907e+00
 internal_energy = 2.5000009537e+00
 internal_energy_derivative = 4.5000000000e+00 -3.0000000000e+00 0.0000000000e+00 0.0000000000e+00 1.0000000000e+00
 specific_entropy = 1.4694684744e+00
@@ -257,7 +257,7 @@ interpolatory covolume: 1.0000000000e-01
 dim = 1
 density = 1.9000000000e+00
 momentum = 5.7000000000e+00
-total_energy = 9.6611111111e+00
+mathematical_entropy = 9.6611111111e+00
 internal_energy = 1.1111111111e+00
 internal_energy_derivative = 4.5000000000e+00 -3.0000000000e+00 1.0000000000e+00
 specific_entropy = 2.7149520626e-01
@@ -270,7 +270,7 @@ interpolatory covolume: 1.0000000000e-01
 dim = 2
 density = 1.9000000000e+00
 momentum = 5.7000000000e+00 0.0000000000e+00
-total_energy = 9.6611111111e+00
+mathematical_entropy = 9.6611111111e+00
 internal_energy = 1.1111111111e+00
 internal_energy_derivative = 4.5000000000e+00 -3.0000000000e+00 0.0000000000e+00 1.0000000000e+00
 specific_entropy = 2.7149520626e-01
@@ -283,7 +283,7 @@ interpolatory covolume: 1.0000000000e-01
 dim = 3
 density = 1.9000000000e+00
 momentum = 5.7000000000e+00 0.0000000000e+00 0.0000000000e+00
-total_energy = 9.6611111111e+00
+mathematical_entropy = 9.6611111111e+00
 internal_energy = 1.1111111111e+00
 internal_energy_derivative = 4.5000000000e+00 -3.0000000000e+00 0.0000000000e+00 0.0000000000e+00 1.0000000000e+00
 specific_entropy = 2.7149520626e-01
@@ -299,7 +299,7 @@ interpolatory covolume: 1.0000000149e-01
 dim = 1
 density = 1.8999999762e+00
 momentum = 5.6999998093e+00
-total_energy = 9.6611108780e+00
+mathematical_entropy = 9.6611108780e+00
 internal_energy = 1.1111106873e+00
 internal_energy_derivative = 4.5000000000e+00 -3.0000000000e+00 1.0000000000e+00
 specific_entropy = 2.7149513364e-01
@@ -312,7 +312,7 @@ interpolatory covolume: 1.0000000149e-01
 dim = 2
 density = 1.8999999762e+00
 momentum = 5.6999998093e+00 0.0000000000e+00
-total_energy = 9.6611108780e+00
+mathematical_entropy = 9.6611108780e+00
 internal_energy = 1.1111106873e+00
 internal_energy_derivative = 4.5000000000e+00 -3.0000000000e+00 0.0000000000e+00 1.0000000000e+00
 specific_entropy = 2.7149513364e-01
@@ -325,7 +325,7 @@ interpolatory covolume: 1.0000000149e-01
 dim = 3
 density = 1.8999999762e+00
 momentum = 5.6999998093e+00 0.0000000000e+00 0.0000000000e+00
-total_energy = 9.6611108780e+00
+mathematical_entropy = 9.6611108780e+00
 internal_energy = 1.1111106873e+00
 internal_energy_derivative = 4.5000000000e+00 -3.0000000000e+00 0.0000000000e+00 0.0000000000e+00 1.0000000000e+00
 specific_entropy = 2.7149513364e-01
@@ -341,7 +341,7 @@ interpolatory covolume: 5.0000000000e-01
 dim = 1
 density = 1.4000000000e+00
 momentum = 4.2000000000e+00
-total_energy = 8.8000000000e+00
+mathematical_entropy = 8.8000000000e+00
 internal_energy = 2.5000000000e+00
 internal_energy_derivative = 4.5000000000e+00 -3.0000000000e+00 1.0000000000e+00
 specific_entropy = 9.6429354725e-01
@@ -354,7 +354,7 @@ interpolatory covolume: 5.0000000000e-01
 dim = 2
 density = 1.4000000000e+00
 momentum = 4.2000000000e+00 0.0000000000e+00
-total_energy = 8.8000000000e+00
+mathematical_entropy = 8.8000000000e+00
 internal_energy = 2.5000000000e+00
 internal_energy_derivative = 4.5000000000e+00 -3.0000000000e+00 0.0000000000e+00 1.0000000000e+00
 specific_entropy = 9.6429354725e-01
@@ -367,7 +367,7 @@ interpolatory covolume: 5.0000000000e-01
 dim = 3
 density = 1.4000000000e+00
 momentum = 4.2000000000e+00 0.0000000000e+00 0.0000000000e+00
-total_energy = 8.8000000000e+00
+mathematical_entropy = 8.8000000000e+00
 internal_energy = 2.5000000000e+00
 internal_energy_derivative = 4.5000000000e+00 -3.0000000000e+00 0.0000000000e+00 0.0000000000e+00 1.0000000000e+00
 specific_entropy = 9.6429354725e-01
@@ -383,7 +383,7 @@ interpolatory covolume: 5.0000000000e-01
 dim = 1
 density = 1.3999999762e+00
 momentum = 4.1999998093e+00
-total_energy = 8.8000001907e+00
+mathematical_entropy = 8.8000001907e+00
 internal_energy = 2.5000009537e+00
 internal_energy_derivative = 4.5000000000e+00 -3.0000000000e+00 1.0000000000e+00
 specific_entropy = 9.6429401636e-01
@@ -396,7 +396,7 @@ interpolatory covolume: 5.0000000000e-01
 dim = 2
 density = 1.3999999762e+00
 momentum = 4.1999998093e+00 0.0000000000e+00
-total_energy = 8.8000001907e+00
+mathematical_entropy = 8.8000001907e+00
 internal_energy = 2.5000009537e+00
 internal_energy_derivative = 4.5000000000e+00 -3.0000000000e+00 0.0000000000e+00 1.0000000000e+00
 specific_entropy = 9.6429401636e-01
@@ -409,7 +409,7 @@ interpolatory covolume: 5.0000000000e-01
 dim = 3
 density = 1.3999999762e+00
 momentum = 4.1999998093e+00 0.0000000000e+00 0.0000000000e+00
-total_energy = 8.8000001907e+00
+mathematical_entropy = 8.8000001907e+00
 internal_energy = 2.5000009537e+00
 internal_energy_derivative = 4.5000000000e+00 -3.0000000000e+00 0.0000000000e+00 0.0000000000e+00 1.0000000000e+00
 specific_entropy = 9.6429401636e-01
@@ -425,7 +425,7 @@ interpolatory covolume: 5.0000000000e-01
 dim = 1
 density = 1.9000000000e+00
 momentum = 5.7000000000e+00
-total_energy = 9.6611111111e+00
+mathematical_entropy = 9.6611111111e+00
 internal_energy = 1.1111111111e+00
 internal_energy_derivative = 4.5000000000e+00 -3.0000000000e+00 1.0000000000e+00
 specific_entropy = 2.2141072431e-02
@@ -438,7 +438,7 @@ interpolatory covolume: 5.0000000000e-01
 dim = 2
 density = 1.9000000000e+00
 momentum = 5.7000000000e+00 0.0000000000e+00
-total_energy = 9.6611111111e+00
+mathematical_entropy = 9.6611111111e+00
 internal_energy = 1.1111111111e+00
 internal_energy_derivative = 4.5000000000e+00 -3.0000000000e+00 0.0000000000e+00 1.0000000000e+00
 specific_entropy = 2.2141072431e-02
@@ -451,7 +451,7 @@ interpolatory covolume: 5.0000000000e-01
 dim = 3
 density = 1.9000000000e+00
 momentum = 5.7000000000e+00 0.0000000000e+00 0.0000000000e+00
-total_energy = 9.6611111111e+00
+mathematical_entropy = 9.6611111111e+00
 internal_energy = 1.1111111111e+00
 internal_energy_derivative = 4.5000000000e+00 -3.0000000000e+00 0.0000000000e+00 0.0000000000e+00 1.0000000000e+00
 specific_entropy = 2.2141072431e-02
@@ -467,7 +467,7 @@ interpolatory covolume: 5.0000000000e-01
 dim = 1
 density = 1.8999999762e+00
 momentum = 5.6999998093e+00
-total_energy = 9.6611108780e+00
+mathematical_entropy = 9.6611108780e+00
 internal_energy = 1.1111106873e+00
 internal_energy_derivative = 4.5000000000e+00 -3.0000000000e+00 1.0000000000e+00
 specific_entropy = 2.2141091526e-02
@@ -480,7 +480,7 @@ interpolatory covolume: 5.0000000000e-01
 dim = 2
 density = 1.8999999762e+00
 momentum = 5.6999998093e+00 0.0000000000e+00
-total_energy = 9.6611108780e+00
+mathematical_entropy = 9.6611108780e+00
 internal_energy = 1.1111106873e+00
 internal_energy_derivative = 4.5000000000e+00 -3.0000000000e+00 0.0000000000e+00 1.0000000000e+00
 specific_entropy = 2.2141091526e-02
@@ -493,7 +493,7 @@ interpolatory covolume: 5.0000000000e-01
 dim = 3
 density = 1.8999999762e+00
 momentum = 5.6999998093e+00 0.0000000000e+00 0.0000000000e+00
-total_energy = 9.6611108780e+00
+mathematical_entropy = 9.6611108780e+00
 internal_energy = 1.1111106873e+00
 internal_energy_derivative = 4.5000000000e+00 -3.0000000000e+00 0.0000000000e+00 0.0000000000e+00 1.0000000000e+00
 specific_entropy = 2.2141091526e-02

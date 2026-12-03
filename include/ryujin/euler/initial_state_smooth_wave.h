@@ -7,6 +7,7 @@
 
 #include <ryujin/base/compile_time_options.h>
 #include <ryujin/base/simd.h>
+#include <ryujin/concept/euler_view.h>
 #include <ryujin/typed/initial_state.h>
 
 namespace ryujin
@@ -82,7 +83,7 @@ namespace ryujin
         state_type_1d initial_state;
         initial_state[0] = rho;
         initial_state[1] = mach_number_;
-        if constexpr (View::have_energy_equation)
+        if constexpr (Concept::HasEnergyEquation<View>)
           initial_state[2] = pressure_ref_;
         return view.from_initial_state(initial_state);
       }

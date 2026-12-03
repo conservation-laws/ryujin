@@ -257,8 +257,8 @@ namespace ryujin
       const auto &[e_i, p_i, a_i] =
           pv.template read_tensor<Number, precomputed_type>(i);
 
-      eta_i_ = view_.total_energy(U_i, e_i);
-      d_eta_i_ = view_.total_energy_derivative(U_i, e_i, p_i);
+      eta_i_ = view_.mathematical_entropy(U_i, e_i);
+      d_eta_i_ = view_.mathematical_entropy_derivative(U_i, e_i, p_i);
 
       // left_ = sum_j F(U_j) * c_ij, where F is the mathematical entropy flux
       left_ = 0.;
@@ -284,7 +284,7 @@ namespace ryujin
 
       const auto rho_j = view_.density(U_j);
       const auto rho_j_inverse = Number(1.) / rho_j;
-      const auto eta_j = view_.total_energy(U_j, e_j);
+      const auto eta_j = view_.mathematical_entropy(U_j, e_j);
 
       const auto m_j = view_.momentum(U_j);
 

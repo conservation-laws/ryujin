@@ -643,7 +643,7 @@ namespace ryujin
 
     inline HyperbolicSystem::HyperbolicSystem(const std::string &subsection)
         : Interface::HyperbolicSystem(
-              "Shallow water equations",
+              "Shallow water equations (well balanced)",
               {{{"h", "m"}, {"h", "m_1", "m_2"}, {"h", "m_1", "m_2", "m_3"}}},
               {{{"h", "v"}, {"h", "v_1", "v_2"}, {"h", "v_1", "v_2", "v_3"}}},
               {{{"eta_m", "h_star", "friction_factor"},

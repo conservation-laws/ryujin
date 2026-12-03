@@ -9,6 +9,7 @@
 #include <ryujin/base/convenience_macros.h>
 #include <ryujin/base/loop.h>
 #include <ryujin/base/simd.h>
+#include <ryujin/concept/euler_view.h>
 #include <ryujin/euler_poisson/laplace_operator.h>
 #include <ryujin/euler_poisson/parabolic_module.h>
 
@@ -775,7 +776,7 @@ namespace ryujin
           U_i[1 + d] = rho_i * new_v_i[d];
 
         /* Update the total energy accordingly: */
-        if constexpr (view.have_energy_equation)
+        if constexpr (Concept::HasEnergyEquation<View>)
           U_i[1 + dim] +=
               Number(0.5) * rho_i * (new_v_i.norm_square() - v_i.norm_square());
 
@@ -1301,7 +1302,7 @@ namespace ryujin
           new_U_i[1 + d] = rho_i * new_v_i[d];
 
         /* Update the total energy accordingly: */
-        if constexpr (view.have_energy_equation)
+        if constexpr (Concept::HasEnergyEquation<View>)
           new_U_i[1 + dim] += Number(0.5) * rho_i *
                               (new_v_i.norm_square() - old_v_i.norm_square());
 

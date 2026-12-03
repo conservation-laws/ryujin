@@ -14,6 +14,7 @@
 #include <ryujin/euler/initial_state_four_state_contrast.h>
 #include <ryujin/euler/initial_state_function.h>
 #include <ryujin/euler/initial_state_gresho_vortex.h>
+#include <ryujin/euler/initial_state_gresho_vortex_acoustic_pulse.h>
 #include <ryujin/euler/initial_state_icf_like.h>
 #include <ryujin/euler/initial_state_isentropic_vortex.h>
 #include <ryujin/euler/initial_state_leblanc.h>
@@ -51,6 +52,7 @@ namespace ryujin
           L::template creator<FourStateContrast<HS, dim, Number>>(),
           L::template creator<Function<HS, dim, Number>>(),
           L::template creator<GreshoVortex<HS, dim, Number>>(),
+          L::template creator<GreshoVortexAcousticPulse<HS, dim, Number>>(),
           L::template creator<ICFLike<HS, dim, Number>>(),
           L::template creator<IsentropicVortex<HS, dim, Number>>(),
           L::template creator<LeBlanc<HS, dim, Number>>(),

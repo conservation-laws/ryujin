@@ -6,6 +6,7 @@
 #pragma once
 
 #include <ryujin/base/compile_time_options.h>
+#include <ryujin/concept/euler_view.h>
 #include <ryujin/typed/initial_state.h>
 
 namespace ryujin
@@ -36,7 +37,7 @@ namespace ryujin
           , hyperbolic_system_(hyperbolic_system)
       {
         gamma_ = 1.4;
-        if constexpr (!View::have_gamma) {
+        if constexpr (!Concept::HasGamma<View>) {
           this->add_parameter("gamma", gamma_, "The ratio of specific heats");
         }
 
@@ -59,7 +60,7 @@ namespace ryujin
             "reference pressure", p0_, "The reference pressure");
 
         this->parse_parameters_call_back.connect([&]() {
-          if constexpr (View::have_gamma) {
+          if constexpr (Concept::HasGamma<View>) {
             const auto view = hyperbolic_system_.template view<dim, Number>();
             gamma_ = view.gamma();
           }
@@ -101,7 +102,7 @@ namespace ryujin
           result[2] = Number(vel[1]);
         if constexpr (dim >= 3)
           result[3] = Number(vel[2]);
-        if constexpr (View::have_energy_equation)
+        if constexpr (Concept::HasEnergyEquation<View>)
           result[dim + 1] = p;
 
         return view.from_initial_state(result);

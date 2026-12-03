@@ -53,8 +53,8 @@ void test(const HyperbolicSystem &hyperbolic_system)
   const Number e = view.beos_specific_internal_energy(rho);
   const Number p = view.beos_pressure(rho);
   const Number a = view.beos_speed_of_sound(rho);
-  const Number E = view.total_energy(U, e);
-  const state_type dE = view.total_energy_derivative(U, e, p);
+  const Number E = view.mathematical_entropy(U, e);
+  const state_type dE = view.mathematical_entropy_derivative(U, e, p);
 
   std::cout << "dim = " << dim << std::endl;
   std::cout << "density = "                  //

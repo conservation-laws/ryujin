@@ -8,6 +8,7 @@
 #pragma once
 
 #include <ryujin/base/compile_time_options.h>
+#include <ryujin/concept/euler_view.h>
 #include <ryujin/typed/initial_state.h>
 
 namespace ryujin
@@ -40,7 +41,7 @@ namespace ryujin
           , hyperbolic_system_(hyperbolic_system)
       {
         gamma_ = 1.4;
-        if constexpr (!View::have_gamma) {
+        if constexpr (!Concept::HasGamma<View>) {
           this->add_parameter("gamma", gamma_, "The ratio of specific heats");
         }
 
@@ -128,7 +129,7 @@ namespace ryujin
           const auto r_hat = point / point.norm();
 
           auto b = Number(0.);
-          if constexpr (View::have_covolume_constant)
+          if constexpr (Concept::HasCovolume<View>)
             b = view.eos_covolume_constant();
 
           const auto &rho_R = primitive_outside_[0];
@@ -163,7 +164,7 @@ namespace ryujin
               primitive_shock_state[i + 1] = -u_L * r_hat[i];
             }
           }
-          if constexpr (View::have_energy_equation)
+          if constexpr (Concept::HasEnergyEquation<View>)
             primitive_shock_state[1 + dim] = p_L;
 
           return view.from_initial_state(primitive_shock_state);

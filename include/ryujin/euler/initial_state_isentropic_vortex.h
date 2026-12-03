@@ -7,6 +7,7 @@
 
 #include <ryujin/base/compile_time_options.h>
 #include <ryujin/base/simd.h>
+#include <ryujin/concept/euler_view.h>
 #include <ryujin/typed/initial_state.h>
 
 namespace ryujin
@@ -44,7 +45,7 @@ namespace ryujin
           , hyperbolic_system_(hyperbolic_system)
       {
         gamma_ = 1.4;
-        if constexpr (!View::have_gamma) {
+        if constexpr (!Concept::HasGamma<View>) {
           this->add_parameter("gamma", gamma_, "The ratio of specific heats");
         }
 
@@ -57,7 +58,7 @@ namespace ryujin
         this->add_parameter("beta", beta_, "vortex strength beta");
 
         mach_number_ = 1.0;
-        if constexpr (!View::have_mach_number) {
+        if constexpr (!Concept::HasMachNumber<View>) {
           this->add_parameter("mach number",
                               mach_number_,
                               "low Mach number scaling of vortex strength and "
@@ -69,11 +70,11 @@ namespace ryujin
       {
         const auto view = hyperbolic_system_.template view<dim, Number>();
 
-        if constexpr (View::have_gamma) {
+        if constexpr (Concept::HasGamma<View>) {
           gamma_ = view.gamma();
         }
 
-        if constexpr (View::have_mach_number) {
+        if constexpr (Concept::HasMachNumber<View>) {
           mach_number_ = view.mach_number();
         }
 
@@ -107,7 +108,7 @@ namespace ryujin
         result[1] = rho * u;
         if constexpr (dim >= 2)
           result[2] = rho * v;
-        if constexpr (View::have_energy_equation)
+        if constexpr (Concept::HasEnergyEquation<View>)
           result[dim + 1] = E;
 
         return result;
