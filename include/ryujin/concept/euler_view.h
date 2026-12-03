@@ -65,6 +65,21 @@ namespace ryujin
           view.total_energy(U);
         };
 
+
+    /**
+     * The view of a barotropic system that restricts its pressure law
+     * provides the full (unrestricted) pressure law with full_pressure()
+     * and full_speed_of_sound().
+     *
+     * @ingroup Concepts
+     */
+    template <typename V>
+    concept HasFullPressure =
+        requires(const V &view, const typename V::ScalarNumber rho) {
+          view.full_pressure(rho);
+          view.full_speed_of_sound(rho);
+        };
+
     //@}
   } // namespace Concept
 } // namespace ryujin
