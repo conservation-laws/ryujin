@@ -430,8 +430,12 @@ namespace ryujin
        * taken from @p U_bar state. Note that the @p U_bar state is just the
        * prescribed dirichlet values.
        *
-       * @note This function is not implemented for the barotropic Euler
-       * equations and is only available on the host.
+       * The Riemann invariants are \f$v\cdot n \mp \ell(\rho)\f$ with
+       * \f$\ell(\rho) = \int_1^\rho a(s)/s\,ds\f$, evaluated with a
+       * quadrature rule for the sound speed of the selected equation of
+       * state, see riemann_characteristic().
+       *
+       * @note This function is only available on the host.
        */
       template <int component>
       state_type prescribe_riemann_characteristic(
@@ -440,6 +444,34 @@ namespace ryujin
           const state_type &U_bar,
           const Number &p_bar,
           const dealii::Tensor<1, dim, Number> &normal) const;
+
+      /**
+       * Variant of prescribe_riemann_characteristic() for a given sound
+       * speed @p speed_of_sound (a callable taking and returning a
+       * double).
+       *
+       * @note This function is only available on the host.
+       */
+      template <int component, typename SoundSpeed>
+      state_type
+      riemann_characteristic(const state_type &U,
+                             const state_type &U_bar,
+                             const dealii::Tensor<1, dim, Number> &normal,
+                             const SoundSpeed &speed_of_sound) const;
+
+      /**
+       * Apply the dynamic boundary conditions of
+       * apply_boundary_conditions() for a given sound speed @p
+       * speed_of_sound (a callable taking and returning a double).
+       *
+       * @note This function is only available on the host.
+       */
+      template <typename Lambda, typename SoundSpeed>
+      state_type
+      dynamic_boundary_conditions(const state_type &U,
+                                  const dealii::Tensor<1, dim, Number> &normal,
+                                  const Lambda &get_dirichlet_data,
+                                  const SoundSpeed &speed_of_sound) const;
 
       /**
        * Apply boundary conditions.
@@ -903,17 +935,94 @@ namespace ryujin
     DEAL_II_ALWAYS_INLINE inline auto
     HyperbolicSystemView<dim, Number, MemorySpace>::
         prescribe_riemann_characteristic(
-            const state_type & /*U*/,
+            const state_type &U,
             const Number & /*p*/,
-            const state_type & /*U_bar*/,
+            const state_type &U_bar,
             const Number & /*p_bar*/,
-            const dealii::Tensor<1, dim, Number> & /*normal*/) const
-        -> state_type
+            const dealii::Tensor<1, dim, Number> &normal) const -> state_type
     {
-      // FIXME
-      AssertThrow(false, dealii::ExcNotImplemented());
-      __builtin_trap();
-      return state_type{};
+      const auto a = [&](const double rho) {
+        return double(beos_speed_of_sound(Number(rho)));
+      };
+      return riemann_characteristic<component>(U, U_bar, normal, a);
+    }
+
+
+    template <int dim, typename Number, typename MemorySpace>
+    template <int component, typename SoundSpeed>
+    DEAL_II_ALWAYS_INLINE inline auto
+    HyperbolicSystemView<dim, Number, MemorySpace>::riemann_characteristic(
+        const state_type &U,
+        const state_type &U_bar,
+        const dealii::Tensor<1, dim, Number> &normal,
+        const SoundSpeed &a) const -> state_type
+    {
+      static_assert(component == 1 || component == 2,
+                    "component has to be 1 or 2");
+
+      if constexpr (!std::is_same_v<ScalarNumber, Number>) {
+        AssertThrow(false, dealii::ExcNotImplemented());
+        __builtin_trap();
+        return state_type{};
+      } else {
+        /*
+         * The Riemann invariants of the barotropic Euler equations are
+         * v·n -/+ l(rho) with l(rho) = int^rho a(s)/s ds. Only
+         * differences of l enter, so we integrate from the prescribed
+         * density rho_bar,
+         *   l(rho) = int_{log rho_bar}^{log rho} a(e^x) dx,
+         * with a composite three point Gauss rule:
+         */
+        const double x_bar = std::log(double(density(U_bar)));
+
+        const auto l = [&](const double rho) {
+          constexpr int n_intervals = 4;
+          constexpr double x_q[3] = {-0.774596669241483377,
+                                     0., //
+                                     0.774596669241483377};
+          constexpr double w_q[3] = {5. / 9., 8. / 9., 5. / 9.};
+          const double h = (std::log(rho) - x_bar) / n_intervals;
+          double result = 0.;
+          for (int k = 0; k < n_intervals; ++k)
+            for (int q = 0; q < 3; ++q)
+              result += 0.5 * h * w_q[q] *
+                        a(std::exp(x_bar + (k + 0.5 + 0.5 * x_q[q]) * h));
+          return result;
+        };
+
+        const auto rho = density(U);
+        const auto rho_bar = density(U_bar);
+        const auto vn = momentum(U) * normal / rho;
+        const auto vn_bar = momentum(U_bar) * normal / rho_bar;
+
+        /* First Riemann characteristic v·n - l(rho): */
+        const double R_1 = component == 1 ? vn_bar - l(rho_bar) : vn - l(rho);
+
+        /* Second Riemann characteristic v·n + l(rho): */
+        const double R_2 = component == 2 ? vn_bar + l(rho_bar) : vn + l(rho);
+
+        const auto vperp = momentum(U) / rho - vn * normal;
+        const auto vn_new = Number(0.5 * (R_1 + R_2));
+
+        /* Solve l(rho_new) = (R_2 - R_1)/2 with Newton's method in log(rho): */
+        const double target = 0.5 * (R_2 - R_1);
+        double x = std::log(double(rho));
+        for (unsigned int k = 0; k < 50; ++k) {
+          const double rho_k = std::exp(x);
+          auto dx = -(l(rho_k) - target) / a(rho_k);
+          dx = std::max(-2., std::min(2., dx));
+          x = std::max(-60., std::min(60., x + dx));
+          if (std::abs(dx) < 1.e-13)
+            break;
+        }
+        const auto rho_new = Number(std::exp(x));
+
+        state_type U_new;
+        U_new[0] = rho_new;
+        for (unsigned int d = 0; d < dim; ++d)
+          U_new[1 + d] = rho_new * (vn_new * normal + vperp)[d];
+        return U_new;
+      }
     }
 
 
@@ -958,54 +1067,11 @@ namespace ryujin
 
       } else if (id == Boundary::dynamic) {
         if constexpr (std::is_same_v<MemorySpace, dealii::MemorySpace::Host>) {
-          /*
-           * On dynamic boundary conditions, we distinguish four cases:
-           *
-           *  - supersonic inflow: prescribe full state
-           *  - subsonic inflow:
-           *      decompose into Riemann invariants and leave R_2
-           *      characteristic untouched.
-           *  - supersonic outflow: do nothing
-           *  - subsonic outflow:
-           *      decompose into Riemann invariants and prescribe incoming
-           *      R_1 characteristic.
-           */
-          const auto m = momentum(U);
-          const auto rho = density(U);
-
-          /*
-           * We do not have precomputed values available. Thus, simply query
-           * the pressure and speed of sound oracle:
-           */
-          const auto p = beos_pressure(rho);
-          const auto a = beos_speed_of_sound(rho);
-          const auto vn = m * normal / rho;
-
-          /* Supersonic inflow: */
-          if (vn < -a) {
-            result = get_dirichlet_data();
-          }
-
-          /* Subsonic inflow: */
-          if (vn >= -a && vn <= 0.) {
-            const auto U_dirichlet = get_dirichlet_data();
-            const auto rho_dirichlet = density(U_dirichlet);
-            const auto p_dirichlet = beos_pressure(rho_dirichlet);
-
-            result = prescribe_riemann_characteristic<2>(
-                U_dirichlet, p_dirichlet, U, p, normal);
-          }
-
-          /* Subsonic outflow: */
-          if (vn > 0. && vn <= a) {
-            const auto U_dirichlet = get_dirichlet_data();
-            const auto rho_dirichlet = density(U_dirichlet);
-            const auto p_dirichlet = beos_pressure(rho_dirichlet);
-
-            result = prescribe_riemann_characteristic<1>(
-                U, p, U_dirichlet, p_dirichlet, normal);
-          }
-          /* Supersonic outflow: do nothing, i.e., keep U as is */
+          const auto a = [&](const double rho) {
+            return double(beos_speed_of_sound(Number(rho)));
+          };
+          result =
+              dynamic_boundary_conditions(U, normal, get_dirichlet_data, a);
         } else {
           Assert(false, dealii::ExcNotImplemented());
         }
@@ -1015,6 +1081,50 @@ namespace ryujin
       }
 
       return result;
+    }
+
+
+    template <int dim, typename Number, typename MemorySpace>
+    template <typename Lambda, typename SoundSpeed>
+    DEAL_II_ALWAYS_INLINE inline auto
+    HyperbolicSystemView<dim, Number, MemorySpace>::dynamic_boundary_conditions(
+        const state_type &U,
+        const dealii::Tensor<1, dim, Number> &normal,
+        const Lambda &get_dirichlet_data,
+        const SoundSpeed &speed_of_sound) const -> state_type
+    {
+      /*
+       * On dynamic boundary conditions, we distinguish four cases:
+       *
+       *  - supersonic inflow: prescribe full state
+       *  - subsonic inflow:
+       *      decompose into Riemann invariants and leave R_2
+       *      characteristic untouched.
+       *  - supersonic outflow: do nothing
+       *  - subsonic outflow:
+       *      decompose into Riemann invariants and prescribe incoming
+       *      R_1 characteristic.
+       */
+      const auto rho = density(U);
+      const auto a = Number(speed_of_sound(double(rho)));
+      const auto vn = momentum(U) * normal / rho;
+
+      /* Supersonic inflow: */
+      if (vn < -a)
+        return get_dirichlet_data();
+
+      /* Subsonic inflow: */
+      if (vn <= 0.)
+        return riemann_characteristic<2>(
+            get_dirichlet_data(), U, normal, speed_of_sound);
+
+      /* Subsonic outflow: */
+      if (vn <= a)
+        return riemann_characteristic<1>(
+            U, get_dirichlet_data(), normal, speed_of_sound);
+
+      /* Supersonic outflow: do nothing, i.e., keep U as is */
+      return U;
     }
 
 

@@ -417,12 +417,10 @@ namespace ryujin
         const dealii::Tensor<1, dim, Number> &scaled_c_ij,
         const state_type &affine_shift)
     {
-      // TODO: Currently we only apply the affine_shift to U_ij_bar (which
-      // then enters all bounds), but we do not modify s_interp and
-      // rho_relaxation. When actually adding a source term to the Euler
-      // equations verify that this does the right thing.
-      Assert(std::max(affine_shift.norm(), Number(0.)) == Number(0.),
-             dealii::ExcNotImplemented());
+      /*
+       * The affine_shift is applied to U_ij_bar (which then enters all
+       * bounds), but it does not modify the relaxation of the bounds.
+       */
 
       /* Bounds: */
       auto &[rho_min, rho_max, v2_max] = bounds_;
