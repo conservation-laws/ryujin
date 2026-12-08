@@ -20,7 +20,7 @@
 #include <ryujin/euler/initial_state_leblanc.h>
 #include <ryujin/euler/initial_state_noh.h>
 #include <ryujin/euler/initial_state_radial_contrast.h>
-#include <ryujin/euler/initial_state_radial_explosion.h>
+#include <ryujin/euler/initial_state_radial_implosion.h>
 #include <ryujin/euler/initial_state_ramp_up.h>
 #include <ryujin/euler/initial_state_rarefaction.h>
 #include <ryujin/euler/initial_state_shock_front.h>
@@ -59,7 +59,7 @@ namespace ryujin
           L::template creator<LeBlanc<HS, dim, Number>>(),
           L::template creator<Noh<HS, dim, Number>>(),
           L::template creator<RadialContrast<HS, dim, Number>>(),
-          L::template creator<RadialExplosion<HS, dim, Number>>(),
+          L::template creator<RadialImplosion<HS, dim, Number>>(),
           L::template creator<RampUp<HS, dim, Number>>(),
           L::template creator<Rarefaction<HS, dim, Number>>(),
           L::template creator<ShockFront<HS, dim, Number>>(),
