@@ -13,6 +13,8 @@
 #include <deal.II/numerics/data_out.h>
 #include <deal.II/numerics/vector_tools.h>
 
+#include <algorithm>
+
 
 namespace ryujin
 {
@@ -53,9 +55,9 @@ namespace ryujin
     add_parameter(
         "output quantities",
         vtu_output_quantities_,
-        "List of conserved, primitive, precomputed, or postprocessed "
-        "(schlieren_<name>, vorticity_<name>) quantities that will be "
-        "written to the vtu files.");
+        "List of conserved, primitive, precomputed, postprocessed "
+        "(schlieren_<name>, vorticity_<name>), or registered task quantities "
+        "that will be written to the vtu files.");
 
 #if DEAL_II_VERSION_GTE(9, 9, 0)
     output_mode_ = VTUOutputMode::send_to_rank_0;
@@ -99,8 +101,30 @@ namespace ryujin
 
 
   template <int structdim, int dim, typename Number>
-  void
-  VTUOutput<structdim, dim, Number>::prepare(TaskContext<Number> & /*context*/)
+  void VTUOutput<structdim, dim, Number>::register_quantity(
+      const std::string &name,
+      QuantityProvider provider,
+      PrepareCallback prepare /*= {}*/)
+  {
+    RYUJIN_DEBUG_ANNOUNCE();
+
+    AssertThrow(!name.empty(),
+                dealii::ExcMessage("Registered quantity name must not be "
+                                   "empty."));
+    AssertThrow(static_cast<bool>(provider),
+                dealii::ExcMessage("Quantity provider for \"" + name +
+                                   "\" must not be empty."));
+    AssertThrow(
+        registered_quantities_.find(name) == registered_quantities_.end(),
+        dealii::ExcMessage("Quantity \"" + name + "\" is already registered."));
+
+    registered_quantities_.emplace(
+        name, RegisteredQuantity{std::move(provider), std::move(prepare)});
+  }
+
+
+  template <int structdim, int dim, typename Number>
+  void VTUOutput<structdim, dim, Number>::prepare(TaskContext<Number> &context)
   {
     RYUJIN_DEBUG_ANNOUNCE();
 
@@ -110,8 +134,32 @@ namespace ryujin
                                    "requires deal.II 9.9 or newer"));
 #endif
 
-    selection_ = postprocessor_.prepare(vtu_output_quantities_);
+    postprocessor_quantities_.clear();
+    selected_providers_.clear();
+
+    for (const auto &name : vtu_output_quantities_) {
+      if (registered_quantities_.find(name) != registered_quantities_.end()) {
+        if (std::find(selected_providers_.begin(),
+                      selected_providers_.end(),
+                      name) == selected_providers_.end())
+          selected_providers_.push_back(name);
+      } else {
+        postprocessor_quantities_.push_back(name);
+      }
+    }
+
+    if (postprocessor_quantities_.empty())
+      selection_ = {};
+    else
+      selection_ = postprocessor_.prepare(postprocessor_quantities_);
+
     bounds_.clear();
+
+    for (const auto &name : selected_providers_) {
+      const auto &entry = registered_quantities_.at(name);
+      if (entry.prepare)
+        entry.prepare(context);
+    }
   }
 
 
@@ -141,10 +189,11 @@ namespace ryujin
       /* Apply boundary conditions and precompute values for output: */
       simulation_.prepare_state_vector(analytic, t);
 
-      schedule_output(analytic, name + "-analytic_solution", t, cycle);
+      schedule_output(context, analytic, name + "-analytic_solution", t, cycle);
     }
 
-    schedule_output(simulation_.state_vector(), name + "-solution", t, cycle);
+    schedule_output(
+        context, simulation_.state_vector(), name + "-solution", t, cycle);
 
     /*
      * Workaround: Manually reset bounds during the first output cycle
@@ -158,6 +207,7 @@ namespace ryujin
 
   template <int structdim, int dim, typename Number>
   void VTUOutput<structdim, dim, Number>::schedule_output(
+      const TaskContext<Number> &context,
       const StateVector<Number> &state_vector,
       std::string name,
       Number t,
@@ -165,73 +215,105 @@ namespace ryujin
   {
     RYUJIN_DEBUG_ANNOUNCE();
 
+    if (levelsets_ && manifolds_.empty())
+      return;
+
     /*
      * Extract quantities and store in ScalarHostVectors so that we can
      * call DataOut::add_data_vector()
      */
 
-    auto selected_components = postprocessor_.extract(selection_, state_vector);
+    std::vector<ScalarHostVector<Number>> selected_components;
+
+    if (!postprocessor_quantities_.empty()) {
+      selected_components = postprocessor_.extract(selection_, state_vector);
+
+      /*
+       * Normalize postprocessed quantities on an exponential scale:
+       */
+
+      const auto n_selected =
+          static_cast<unsigned int>(selected_components.size());
+
+      const auto is_postprocessed = [&](const unsigned int k) {
+        const auto &quantity_name = postprocessor_quantities_[k];
+        return quantity_name.rfind("schlieren_", 0) == 0 ||
+               quantity_name.rfind("vorticity_", 0) == 0;
+      };
+
+      if (recompute_bounds_ || bounds_.size() != n_selected) {
+        bounds_.assign(
+            n_selected,
+            std::make_pair(Number(0.), std::numeric_limits<Number>::max()));
+
+        const unsigned int n_owned = offline_data_->n_locally_owned();
+
+        for (unsigned int k = 0; k < n_selected; ++k) {
+          if (!is_postprocessed(k))
+            continue;
+
+          auto &[q_max, q_min] = bounds_[k];
+          for (unsigned int i = 0; i < n_owned; ++i) {
+            const auto q = selected_components[k].local_element(i);
+            q_max = std::max(q_max, std::abs(q));
+            q_min = std::min(q_min, std::abs(q));
+          }
+          q_max = dealii::Utilities::MPI::max(
+              q_max, mpi_ensemble_.ensemble_communicator());
+          q_min = dealii::Utilities::MPI::min(
+              q_min, mpi_ensemble_.ensemble_communicator());
+          Assert(q_max >= q_min, dealii::ExcInternalError());
+        }
+      }
+
+      {
+        constexpr Number eps = std::numeric_limits<Number>::epsilon();
+        constexpr Number floor = std::max(Number(1.0e-10), eps);
+
+        const unsigned int n_owned = offline_data_->n_locally_owned();
+
+        for (unsigned int k = 0; k < n_selected; ++k) {
+          if (!is_postprocessed(k))
+            continue;
+
+          const auto &[q_max, q_min] = bounds_[k];
+          for (unsigned int i = 0; i < n_owned; ++i) {
+            auto &q = selected_components[k].local_element(i);
+            /* clip off everything that is below the noise "floor": */
+            const auto ratio =
+                std::max(Number(0.), std::abs(q) - q_min - floor) /
+                std::max(q_max - q_min, eps);
+
+            const auto magnitude = Number(1.) - std::exp(-beta_ * ratio);
+            q = std::copysign(magnitude, q);
+          }
+        }
+      }
+    }
 
     /*
-     * Normalize postprocessed quantities on an exponential scale:
+     * Evaluate selected quantity providers before creating DataOut so that
+     * all returned host vectors outlive DataOut::build_patches() and
+     * data_out.reset():
      */
 
-    const auto n_selected =
-        static_cast<unsigned int>(selected_components.size());
+    std::vector<std::pair<std::string, ScalarHostVector<Number>>>
+        provider_components;
 
-    const auto is_postprocessed = [&](const unsigned int k) {
-      const auto &name = vtu_output_quantities_[k];
-      return name.rfind("schlieren_", 0) == 0 ||
-             name.rfind("vorticity_", 0) == 0;
-    };
-
-    if (recompute_bounds_ || bounds_.size() != n_selected) {
-      bounds_.assign(
-          n_selected,
-          std::make_pair(Number(0.), std::numeric_limits<Number>::max()));
-
-      const unsigned int n_owned = offline_data_->n_locally_owned();
-
-      for (unsigned int k = 0; k < n_selected; ++k) {
-        if (!is_postprocessed(k))
-          continue;
-
-        auto &[q_max, q_min] = bounds_[k];
-        for (unsigned int i = 0; i < n_owned; ++i) {
-          const auto q = selected_components[k].local_element(i);
-          q_max = std::max(q_max, std::abs(q));
-          q_min = std::min(q_min, std::abs(q));
-        }
-        q_max = dealii::Utilities::MPI::max(
-            q_max, mpi_ensemble_.ensemble_communicator());
-        q_min = dealii::Utilities::MPI::min(
-            q_min, mpi_ensemble_.ensemble_communicator());
-        Assert(q_max >= q_min, dealii::ExcInternalError());
+    for (const auto &quantity_name : selected_providers_) {
+      auto fields = registered_quantities_.at(quantity_name)
+                        .provider(context, state_vector);
+      for (auto &field : fields) {
+        AssertThrow(
+            !field.first.empty(),
+            dealii::ExcMessage("Quantity provider for \"" + quantity_name +
+                               "\" returned a field with an empty name."));
+        provider_components.push_back(std::move(field));
       }
     }
 
-    {
-      constexpr Number eps = std::numeric_limits<Number>::epsilon();
-      constexpr Number floor = std::max(Number(1.0e-10), eps);
-
-      const unsigned int n_owned = offline_data_->n_locally_owned();
-
-      for (unsigned int k = 0; k < n_selected; ++k) {
-        if (!is_postprocessed(k))
-          continue;
-
-        const auto &[q_max, q_min] = bounds_[k];
-        for (unsigned int i = 0; i < n_owned; ++i) {
-          auto &q = selected_components[k].local_element(i);
-          /* clip off everything that is below the noise "floor": */
-          const auto ratio = std::max(Number(0.), std::abs(q) - q_min - floor) /
-                             std::max(q_max - q_min, eps);
-
-          const auto magnitude = Number(1.) - std::exp(-beta_ * ratio);
-          q = std::copysign(magnitude, q);
-        }
-      }
-    }
+    if (selected_components.empty() && provider_components.empty())
+      return;
 
     /*
      * Attach data vectors to DataOut object:
@@ -239,7 +321,7 @@ namespace ryujin
 
     auto data_out = std::make_unique<dealii::DataOut<structdim, dim>>();
 
-    const auto attach_data_vector = [&](auto &data, const auto &name) {
+    const auto attach_data_vector = [&](auto &data, const auto &field_name) {
       const auto &dof_handler_cg =
           simulation_.discretization().dof_handler_cg();
       const auto &dof_handler_dg =
@@ -248,23 +330,28 @@ namespace ryujin
       if (data.size() == dof_handler_cg.n_dofs()) {
         offline_data_->affine_constraints_cg().distribute(data);
         data.update_ghost_values();
-        data_out->add_data_vector(dof_handler_cg, data, name);
+        data_out->add_data_vector(dof_handler_cg, data, field_name);
 
       } else if (data.size() == dof_handler_dg.n_dofs()) {
         offline_data_->affine_constraints_dg().distribute(data);
         data.update_ghost_values();
-        data_out->add_data_vector(dof_handler_dg, data, name);
+        data_out->add_data_vector(dof_handler_dg, data, field_name);
 
       } else {
-        Assert(
-            false,
-            dealii::ExcMessage("The selected solution component »" + name +
-                               "« is associated with an unknown dof handler"));
+        AssertThrow(false,
+                    dealii::ExcMessage("The selected solution component »" +
+                                       field_name +
+                                       "« is associated with an unknown dof "
+                                       "handler"));
       }
     };
 
     for (unsigned int d = 0; d < selected_components.size(); ++d) {
-      attach_data_vector(selected_components[d], vtu_output_quantities_[d]);
+      attach_data_vector(selected_components[d], postprocessor_quantities_[d]);
+    }
+
+    for (auto &[field_name, vector] : provider_components) {
+      attach_data_vector(vector, field_name);
     }
 
     DataOutBase::VtkFlags flags(

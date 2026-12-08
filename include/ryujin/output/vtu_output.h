@@ -19,6 +19,12 @@
 #include <deal.II/grid/intergrid_map.h>
 #include <deal.II/multigrid/mg_transfer_matrix_free.h>
 
+#include <functional>
+#include <map>
+#include <string>
+#include <utility>
+#include <vector>
+
 namespace ryujin
 {
   /**
@@ -57,7 +63,8 @@ namespace ryujin
 
   /**
    * The VTUOutput class implements output of a selection of components of
-   * the state vector and of postprocessed quantities.
+   * the state vector, postprocessed quantities, and registered task
+   * quantities.
    *
    * The postprocessed quantities, "schlieren_<name>" and
    * "vorticity_<name>" (see Postprocessor), are scaled and
@@ -66,6 +73,10 @@ namespace ryujin
    *   \text{quantity}[i] = 1 - \exp\left(-\beta \frac{ |q_i| - \min_k
    *   |q_k|}{\max_k |q_k| - \min_k |q_k|}\right).
    * \f]
+   *
+   * Additional task-owned or on-demand quantities can be made selectable in
+   * "output quantities" via register_quantity(). Registered providers are
+   * only prepared and evaluated when their name is actually selected.
    *
    * The class is the task "vtu output" that writes out full vtu records
    * of the solution, or, if constructed with @p levelsets set to true,
@@ -86,11 +97,47 @@ namespace ryujin
     //@{
 
     /**
+     * Callback invoked during output to produce one or more named scalar host
+     * fields for a registered quantity.
+     *
+     * The callback receives the current @p context and the @p state_vector
+     * being written (either the simulation state vector or, when
+     * "output analytic solution" is enabled, the interpolated analytic
+     * solution). It is called collectively on all MPI ranks and must return
+     * the same sequence of non-empty field names on all ranks, with each
+     * vector matching either the CG or DG DoFHandler of the discretization.
+     */
+    using QuantityProvider = std::function<
+        std::vector<std::pair<std::string, ScalarHostVector<Number>>>(
+            const TaskContext<Number> &context,
+            const StateVector<Number> &state_vector)>;
+
+    /**
+     * Optional callback invoked during prepare() when the corresponding
+     * registered quantity is selected in "output quantities", allowing a
+     * provider to validate preconditions or prepare internal state before the
+     * first output cycle.
+     */
+    using PrepareCallback =
+        std::function<void(const TaskContext<Number> &context)>;
+
+    /**
      * Constructor.
      */
     VTUOutput(const Interface::Simulation<structdim, dim, Number> &simulation,
               bool levelsets = false,
               const std::string &subsection = "/VTUOutput");
+
+    /**
+     * Register an extensible quantity under @p name that can be requested in
+     * the "output quantities" parameter.
+     *
+     * Must be called before prepare(). Neither @p provider nor @p prepare is
+     * invoked unless @p name is selected in "output quantities".
+     */
+    void register_quantity(const std::string &name,
+                           QuantityProvider provider,
+                           PrepareCallback prepare = {});
 
     //@}
     /**
@@ -146,6 +193,15 @@ namespace ryujin
 
     typename Interface::Postprocessor<dim, Number>::Selection selection_;
 
+    struct RegisteredQuantity {
+      QuantityProvider provider;
+      PrepareCallback prepare;
+    };
+
+    std::map<std::string, RegisteredQuantity> registered_quantities_;
+    std::vector<std::string> postprocessor_quantities_;
+    std::vector<std::string> selected_providers_;
+
     /**
      * The normalization bounds (maximum, minimum) of every selected
      * component; only used for postprocessed quantities.
@@ -159,10 +215,11 @@ namespace ryujin
     //@{
 
     /**
-     * Given a state vector @p state_vector, a file name prefix @p name, the
-     * current time @p t, and the current output cycle @p cycle schedule a
-     * solution output: the full vector field, or (for the levelsets task)
-     * the cells in the vicinity of the predefined levelsets.
+     * Given the current @p context, a state vector @p state_vector, a file
+     * name prefix @p name, the current time @p t, and the current output
+     * cycle @p cycle schedule a solution output: the full vector field, or
+     * (for the levelsets task) the cells in the vicinity of the predefined
+     * levelsets.
      *
      * The function post-processes quantities synchronously, and (depending
      * on configuration options) schedules the write-out asynchronously
@@ -171,7 +228,8 @@ namespace ryujin
      *
      * The function requires MPI communication and is not reentrant.
      */
-    void schedule_output(const StateVector<Number> &state_vector,
+    void schedule_output(const TaskContext<Number> &context,
+                         const StateVector<Number> &state_vector,
                          std::string name,
                          Number t,
                          unsigned int cycle);

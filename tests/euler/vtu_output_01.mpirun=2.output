@@ -1,0 +1,8 @@
+select one: rho=[2.00,2.00] custom_a=[3.50,3.50]
+  calls: a=1 b=0
+select composite only: b_1=[1.25,1.25] b_2=[-0.50,-0.50]
+  calls: a=0 b=1
+select none: rho=[2.00,2.00]
+  calls: a=0 b=0
+invalid quantity threw: yes
+prepare failure threw: yes
