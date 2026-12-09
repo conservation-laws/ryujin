@@ -9,9 +9,11 @@
 #include <ryujin/base/convenience_macros.h>
 #include <ryujin/output/error_evaluation.h>
 
+#include <deal.II/base/function.h>
 #include <deal.II/numerics/vector_tools.h>
 #include <deal.II/numerics/vector_tools.templates.h>
 
+#include <algorithm>
 #include <fstream>
 #include <iomanip>
 #include <iostream>
@@ -53,6 +55,14 @@ namespace ryujin
                   error_normalize_,
                   "Flag to control whether the error should be normalized by "
                   "the corresponding norm of the analytic solution.");
+
+    error_reference_ = ErrorReference::interpolant;
+    add_parameter("error reference",
+                  error_reference_,
+                  "Reference for the error: the nodal interpolant of the "
+                  "analytic solution (interpolant), or the analytic solution "
+                  "itself (exact). The latter is only available for "
+                  "conserved quantities.");
   }
 
 
@@ -65,6 +75,20 @@ namespace ryujin
     base_name_ = context.base_name;
 
     selection_ = postprocessor_.prepare(error_quantities_);
+
+    component_indices_.clear();
+    if (error_reference_ == ErrorReference::exact) {
+      const auto &names = simulation_.hyperbolic_system().state_names(dim);
+      for (const auto &quantity : error_quantities_) {
+        const auto it = std::find(names.begin(), names.end(), quantity);
+        AssertThrow(it != names.end(),
+                    dealii::ExcMessage("The error with respect to the exact "
+                                       "solution can only be computed for "
+                                       "conserved quantities, but \"" +
+                                       quantity + "\" is not one."));
+        component_indices_.push_back(std::distance(names.begin(), it));
+      }
+    }
 
     AssertThrow(!error_norms_.empty(),
                 dealii::ExcMessage("No error norms selected."));
@@ -107,11 +131,7 @@ namespace ryujin
 
     RYUJIN_DEBUG_ANNOUNCE();
 
-    StateVector<Number> analytic;
-    simulation_.interpolate_analytic_solution(analytic, context.t);
-
-    ComputingTimer::Scope scope("time step [X]   - compute error");
-    const auto norms = compute(simulation_.state_vector(), analytic);
+    const auto norms = compute(simulation_.state_vector(), context.t);
 
     if (mpi_ensemble_.world_rank() != 0)
       return;
@@ -133,9 +153,7 @@ namespace ryujin
   {
     RYUJIN_DEBUG_ANNOUNCE();
 
-    StateVector<Number> analytic;
-    simulation_.interpolate_analytic_solution(analytic, context.t);
-    const auto norms = compute(simulation_.state_vector(), analytic);
+    const auto norms = compute(simulation_.state_vector(), context.t);
 
     dealii::types::global_dof_index n_global_dofs = 0;
     if (mpi_ensemble_.ensemble_rank() == 0)
@@ -161,61 +179,122 @@ namespace ryujin
 
   template <int structdim, int dim, typename Number>
   std::vector<Number> ErrorEvaluation<structdim, dim, Number>::compute(
-      const StateVector<Number> &state_vector,
-      const StateVector<Number> &analytic) const
+      const StateVector<Number> &state_vector, Number t) const
   {
     RYUJIN_DEBUG_ANNOUNCE();
 
+    StateVector<Number> analytic;
+    if (error_reference_ == ErrorReference::interpolant)
+      simulation_.interpolate_analytic_solution(analytic, t);
+
+    ComputingTimer::Scope scope("time step [X]   - compute error");
+
     const auto &discretization = simulation_.discretization();
-    const auto &dof_handler = simulation_.discretization().dof_handler();
+    const auto &communicator = mpi_ensemble_.ensemble_communicator();
 
     Vector<Number> difference_per_cell(
         discretization.triangulation().n_active_cells());
 
-    /* Compute the selected norm of a scalar vector: */
+    /*
+     * Compute the selected norm of the difference between the finite
+     * element function given by @p vector and the function @p function. For
+     * ErrorReference::interpolant the function is zero and the Linf norm
+     * is the maximum over all nodes:
+     */
     const auto compute_norm = [&](const ScalarHostVector<Number> &vector,
+                                  const Function<dim, Number> &function,
                                   const std::string &norm) -> Number {
-      if (norm == "Linf")
-        return vector.linfty_norm();
+      const auto integrate = [&](const auto &quadrature, const auto type) {
+        VectorTools::integrate_difference(discretization.mapping(),
+                                          discretization.dof_handler(),
+                                          vector,
+                                          function,
+                                          difference_per_cell,
+                                          quadrature,
+                                          type);
+      };
 
-      VectorTools::integrate_difference(discretization.mapping(),
-                                        dof_handler,
-                                        vector,
-                                        Functions::ZeroFunction<dim, Number>(),
-                                        difference_per_cell,
-                                        discretization.quadrature_high_order(),
-                                        norm == "L1" ? VectorTools::L1_norm
-                                                     : VectorTools::L2_norm);
+      if (norm == "Linf") {
+        if (error_reference_ == ErrorReference::interpolant)
+          return vector.linfty_norm();
+
+        Number result = 0.;
+        for (const auto *quadrature :
+             {&discretization.nodal_quadrature(),
+              &discretization.quadrature_high_order()}) {
+          integrate(*quadrature, VectorTools::Linfty_norm);
+          result = std::max(result, difference_per_cell.linfty_norm());
+        }
+        return Utilities::MPI::max(result, communicator);
+      }
+
+      integrate(discretization.quadrature_high_order(),
+                norm == "L1" ? VectorTools::L1_norm : VectorTools::L2_norm);
 
       if (norm == "L1")
-        return Utilities::MPI::sum(difference_per_cell.l1_norm(),
-                                   mpi_ensemble_.ensemble_communicator());
+        return Utilities::MPI::sum(difference_per_cell.l1_norm(), communicator);
 
-      return Number(std::sqrt(
-          Utilities::MPI::sum(std::pow(difference_per_cell.l2_norm(), 2),
-                              mpi_ensemble_.ensemble_communicator())));
+      return Number(std::sqrt(Utilities::MPI::sum(
+          std::pow(difference_per_cell.l2_norm(), 2), communicator)));
     };
-
-    auto analytic_components = postprocessor_.extract(selection_, analytic);
-    auto error_components = postprocessor_.extract(selection_, state_vector);
 
     std::vector<Number> norms(error_norms_.size(), Number(0.));
 
+    /*
+     * Add the norms of the difference between @p vector and @p function to
+     * norms, normalized by the norms of the difference between
+     * @p reference and @p function:
+     */
+    const auto add_norms = [&](const ScalarHostVector<Number> &vector,
+                               const ScalarHostVector<Number> &reference,
+                               const Function<dim, Number> &function) {
+      for (std::size_t n = 0; n < error_norms_.size(); ++n) {
+        const auto &norm = error_norms_[n];
+        const auto error = compute_norm(vector, function, norm);
+        norms[n] += error_normalize_
+                        ? error / compute_norm(reference, function, norm)
+                        : error;
+      }
+    };
+
+    auto error_components = postprocessor_.extract(selection_, state_vector);
+    const auto analytic_components =
+        error_reference_ == ErrorReference::interpolant
+            ? postprocessor_.extract(selection_, analytic)
+            : std::vector<ScalarHostVector<Number>>();
+
+    /*
+     * A zero vector: its difference to the exact solution is the
+     * analytic solution, whose norm is used for the normalization:
+     */
+    ScalarHostVector<Number> delta_analytic;
+    if (error_reference_ == ErrorReference::exact && error_normalize_) {
+      delta_analytic.reinit(offline_data_->scalar_partitioner());
+      delta_analytic.update_ghost_values();
+    }
+
     /* Loop over all selected components: */
     for (std::size_t k = 0; k < error_quantities_.size(); ++k) {
-      auto &analytic_component = analytic_components[k];
       auto &error_component = error_components[k];
 
       /* Populate constrained dofs due to periodicity: */
       offline_data_->affine_constraints().distribute(error_component);
       error_component.update_ghost_values();
-      error_component -= analytic_component;
 
-      for (std::size_t n = 0; n < error_norms_.size(); ++n) {
-        const auto error = compute_norm(error_component, error_norms_[n]);
-        norms[n] += error_normalize_ ? error / compute_norm(analytic_component,
-                                                            error_norms_[n])
-                                     : error;
+      if (error_reference_ == ErrorReference::interpolant) {
+        const auto &analytic_component = analytic_components[k];
+        error_component -= analytic_component;
+        add_norms(error_component,
+                  analytic_component,
+                  Functions::ZeroFunction<dim, Number>());
+
+      } else {
+        const ScalarFunctionFromFunctionObject<dim, Number> exact_function(
+            [&, component = component_indices_[k]](const Point<dim> &point) {
+              return simulation_.initial_values().initial_state_value(
+                  point, t, component);
+            });
+        add_norms(error_component, delta_analytic, exact_function);
       }
     }
 
@@ -247,7 +326,12 @@ namespace ryujin
       result += error_norms_[i];
     }
 
-    return result + " errors";
+    result += " errors";
+
+    if (error_reference_ == ErrorReference::exact)
+      result += " (with respect to the exact solution)";
+
+    return result;
   }
 
 } // namespace ryujin
