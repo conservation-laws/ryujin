@@ -53,7 +53,6 @@ namespace ryujin
         initial_direction_,
         "Initial direction of initial configuration (Galilei transform)");
 
-    initial_position_[0] = 1.;
     this->add_parameter(
         "position",
         initial_position_,
