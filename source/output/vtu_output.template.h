@@ -273,8 +273,7 @@ namespace ryujin
 
     const auto &discretization = simulation_.discretization();
     const auto &mapping = discretization.mapping();
-    const auto patch_order =
-        std::max(1u, discretization.polynomial_degree()) - 1u;
+    const auto patch_order = discretization.polynomial_degree();
 
     /* Perform output: */
 
