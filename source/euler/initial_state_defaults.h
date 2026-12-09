@@ -24,6 +24,7 @@
 #include <ryujin/euler/initial_state_ramp_up.h>
 #include <ryujin/euler/initial_state_rarefaction.h>
 #include <ryujin/euler/initial_state_shock_front.h>
+#include <ryujin/euler/initial_state_shu_osher.h>
 #include <ryujin/euler/initial_state_smooth_wave.h>
 #include <ryujin/euler/initial_state_three_state_contrast.h>
 #include <ryujin/euler/initial_state_uniform.h>
@@ -62,6 +63,7 @@ namespace ryujin
           L::template creator<RampUp<HS, dim, Number>>(),
           L::template creator<Rarefaction<HS, dim, Number>>(),
           L::template creator<ShockFront<HS, dim, Number>>(),
+          L::template creator<ShuOsher<HS, dim, Number>>(),
           L::template creator<SmoothWave<HS, dim, Number>>(),
           L::template creator<ThreeStateContrast<HS, dim, Number>>(),
           L::template creator<Uniform<HS, dim, Number>>(),
