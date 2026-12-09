@@ -78,6 +78,7 @@ void run(const std::string &time_loop_parameters,
       << "end\n"
       << "subsection E - InitialValues\n"
       << "  set configuration = function\n"
+      << "  set position      = 1, 0\n"
       << "  subsection function\n"
       << "    set bathymetry expression      = if(sin(11 * x) > 0, 0.6, 0)\n"
       << "    set water elevation expression = 0.5\n"

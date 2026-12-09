@@ -63,6 +63,7 @@ end
 
 subsection E - InitialValues
   set configuration = astro jet
+  set position      = 1, 0
 
   subsection astro jet
     set jet width               = 0.05
