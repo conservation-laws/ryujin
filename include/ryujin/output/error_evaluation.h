@@ -8,6 +8,7 @@
 #include <ryujin/base/compile_time_options.h>
 #include <ryujin/base/mpi_ensemble.h>
 #include <ryujin/base/observer_pointer.h>
+#include <ryujin/base/patterns_conversion.h>
 #include <ryujin/interface/hyperbolic_system.h>
 #include <ryujin/interface/offline_data.h>
 #include <ryujin/interface/postprocessor.h>
@@ -18,6 +19,36 @@
 
 #include <string>
 #include <vector>
+
+namespace ryujin
+{
+  /**
+   * Controls with respect to which reference the error is computed.
+   *
+   * @ingroup Output
+   */
+  enum class ErrorReference {
+    /**
+     * Compute the error of the numerical solution U_h with respect to the
+     * nodal interpolant I_h u of the analytic solution u, i.e., a norm of
+     * the nodal error U_i - u(x_i). The Linf norm is the maximum over all
+     * nodes.
+     */
+    interpolant,
+
+    /**
+     * Compute the error of the numerical solution U_h with respect to the
+     * analytic solution u.
+     */
+    exact,
+  };
+} // namespace ryujin
+
+#ifndef DOXYGEN
+DECLARE_ENUM(ryujin::ErrorReference,
+             LIST({ryujin::ErrorReference::interpolant, "interpolant"},
+                  {ryujin::ErrorReference::exact, "exact"}, ));
+#endif
 
 namespace ryujin
 {
@@ -36,6 +67,15 @@ namespace ryujin
    * The individual errors are then consolidated by summing over all
    * selected quantities (and, if applicable, over all MPI ensembles). The
    * result is one number per selected norm.
+   *
+   * By default the error is computed with respect to the nodal interpolant
+   * of the analytic solution. With ErrorReference::exact the error is
+   * computed with respect to the analytic solution itself: the L1 and L2
+   * norms are then computed with the high-order quadrature of the
+   * Discretization, and the Linf norm is the maximum over the points of
+   * the nodal and the high-order quadrature. The normalization then uses
+   * the corresponding norm of the analytic solution. Only conserved
+   * quantities can be selected in this case.
    *
    * The class is the task "error evaluation" that writes out the
    * computed error into a log file `<base name>-error.log` whenever its
@@ -101,6 +141,8 @@ namespace ryujin
 
     std::vector<std::string> error_norms_;
 
+    ErrorReference error_reference_;
+
     //@}
     /**
      * @name Internal data
@@ -117,6 +159,9 @@ namespace ryujin
 
     typename Interface::Postprocessor<dim, Number>::Selection selection_;
 
+    /* Component indices of the selected quantities in the state: */
+    std::vector<unsigned int> component_indices_;
+
     std::string base_name_;
 
     //@}
@@ -126,17 +171,16 @@ namespace ryujin
     //@{
 
     /**
-     * Compute the consolidated error norms of the difference between the
-     * state vector @p state_vector and the analytic solution @p analytic
-     * (interpolated at the same time). The returned vector contains one
-     * value per selected norm in the order in which the norms have been
-     * selected.
+     * Compute the consolidated error norms of the state vector @p
+     * state_vector at time @p t with respect to the chosen ErrorReference.
+     * The returned vector contains one value per selected norm in the
+     * order in which the norms have been selected.
      *
      * @note The function requires MPI communication and is not reentrant.
      * The returned values are only meaningful on world rank 0.
      */
     std::vector<Number> compute(const StateVector<Number> &state_vector,
-                                const StateVector<Number> &analytic) const;
+                                Number t) const;
 
     std::string description() const;
 

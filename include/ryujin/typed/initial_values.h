@@ -100,6 +100,14 @@ namespace ryujin
       return initial_state_(point, t);
     }
 
+    Number initial_state_value(const dealii::Point<dim> &point,
+                               Number t,
+                               unsigned int component = 0) const override
+    {
+      AssertIndexRange(component, problem_dimension);
+      return initial_state(point, t)[component];
+    }
+
     /**
      * Given a position @p point returns the corresponding precomputed
      * initial values, i.e., the quantities that are derived from the
@@ -113,6 +121,13 @@ namespace ryujin
       return initial_precomputed_(point);
     }
 
+    Number initial_precomputed_value(const dealii::Point<dim> &point,
+                                     unsigned int component = 0) const override
+    {
+      AssertIndexRange(component, n_initial_precomputed_values);
+      return initial_precomputed(point)[component];
+    }
+
     /**
      * This routine computes and returns a hyperbolic state vector
      * populated with initial values for a specified time @p t.
@@ -124,7 +139,8 @@ namespace ryujin
      * This routine computes and returns a vector populated with the
      * precomputed initial values returned by initial_precomputed().
      */
-    MultiComponentVector<Number> interpolate_initial_precomputed_vector() const;
+    MultiComponentVector<Number>
+    interpolate_initial_precomputed_vector() const override;
 
   private:
     //@}
