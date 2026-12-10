@@ -1,0 +1,75 @@
+##
+#
+# Explicit reference solution for 2026-PGM-5.3-2d_riemann_problem.prm, Figure
+# 5.3 of [1].
+#
+# Computed with the euler barotropic module, dG Q1 with 400 x 400 elements
+# and erk 33.
+#
+# [1] Pecoraro, Guermond, Maier, arXiv:2612.29640, 2026.
+#
+##
+
+subsection A - Scheduler
+  set basename          = 2d_riemann_reference
+  set final time        = .2
+  set timer granularity = 0.2
+  set tasks             = quantities
+end
+subsection B - Equation
+  set dimension                     = 2
+  set equation                      = euler barotropic
+  set barotropic equation of state  = isentropic
+  subsection isentropic
+    set k     = 1
+    set gamma = 1.4
+  end
+end
+subsection C - Discretization
+  set finite element ansatz        = dG Q1
+  set geometry                     = rectangular domain
+  set mesh refinement              = 0
+  set mesh type                    = parallel distributed
+  subsection rectangular domain
+    set position bottom left      = 0, 0
+    set position top right        = 1, 1
+    set subdivisions x            = 400
+    set boundary condition left   = do nothing
+    set boundary condition right  = do nothing
+    set subdivisions y            = 400
+    set boundary condition bottom = do nothing
+    set boundary condition top    = do nothing
+  end
+end
+subsection E - InitialValues
+  set configuration = four state contrast
+  set direction     = 1, 0
+  set position      = .5, .5
+  subsection four state contrast
+    set primitive state bottom left  = .138, 1.206, 1.206
+    set primitive state bottom right = .5323, 0., 1.206
+    set primitive state top left     = .5323, 1.206, 0.
+    set primitive state top right    = 1.5, 0., 0.
+  end
+end
+subsection F - HyperbolicModule
+  subsection indicator
+    set evc factor = 1
+  end
+  subsection limiter
+    set relaxation factor = 4
+  end
+end
+subsection H - TimeIntegrator
+  set time stepping scheme     = erk 33
+  set cfl min                  = 0.45
+  set cfl max                  = 0.45
+  set cfl recovery strategy    = cruise control
+  set acceptable tau_max ratio = 2
+  set tau_max                  = 1.79769e+308
+end
+subsection J - Quantities
+  set interior manifolds           = interior : 0. : instantaneous
+  set quantities                   = rho, m_1, m_2
+end
+

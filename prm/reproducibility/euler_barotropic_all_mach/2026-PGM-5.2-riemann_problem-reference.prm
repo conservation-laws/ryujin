@@ -1,0 +1,84 @@
+##
+#
+# Explicit reference solution for 2026-PGM-5.2-riemann_problem.prm, Figure
+# 5.2 of [1].
+#
+# Computed with the euler barotropic module, dG Q1 with 10000 elements and
+# erk 33.
+#
+# [1] Pecoraro, Guermond, Maier, arXiv:2612.29640, 2026.
+#
+##
+
+subsection A - Scheduler
+  set basename          = riemann_problem-reference
+
+  set align time steps  = true
+
+  set tasks             = quantities
+
+  set final time        = 0.1
+  set timer granularity = 0.1
+end
+
+
+subsection B - Equation
+  set dimension                    = 1
+  set equation                     = euler barotropic
+  set barotropic equation of state = isentropic
+
+  subsection isentropic
+    set gamma = 1.4
+    set k     = 1
+  end
+end
+
+
+subsection C - Discretization
+  set finite element ansatz = dG Q1
+
+  set geometry              = rectangular domain
+  set mesh refinement       = 0
+
+  subsection rectangular domain
+    set position bottom left     = 0
+    set position top right       = 1
+    set subdivisions x           = 10000
+
+    set boundary condition left  = dirichlet
+    set boundary condition right = dirichlet
+  end
+end
+
+
+subsection E - InitialValues
+  set configuration = contrast
+  set direction     = 1
+  set position      = 0.5
+
+  subsection contrast
+    set primitive state left  = 3, 0
+    set primitive state right = 1, 0
+  end
+end
+
+
+subsection F - HyperbolicModule
+  subsection limiter
+    set relaxation factor = 4
+  end
+end
+
+
+subsection H - TimeIntegrator
+  set cfl min               = 0.45
+  set cfl max               = 0.45
+  set cfl recovery strategy = none
+  set time stepping scheme  = erk 33
+end
+
+
+subsection J - Quantities
+  set quantities         = rho, m
+  set interior manifolds = interior : 0. : instantaneous
+end

@@ -1,0 +1,86 @@
+##
+#
+# Radial implosion, Figure 5.6 of [1].
+#
+# A disc of radius 1/2 with density 1 + epsilon^2 in a gas of density 1, with
+# momentum pointing towards the origin, on the periodic domain [-1, 1]^2 with
+# p = rho^2 and cutoff a_max = 1. The mesh has 200 x 200 elements.
+#
+# Run with "mach number" 1 until time 0.3, and with "mach number" 0.01 until
+# time 0.1 ("final time" and "timer granularity").
+#
+# Schemes ("time stepping scheme", limiter "iterations"):
+#   IMEX(1,1):      imex 11,     0
+#   IMEX(3,3):      imex 33,     2
+#   GSA-IMEX(2,2):  gsa imex 22, 2
+#
+# All variants: python3 2026-PGM-run.py implosion
+#
+# [1] Pecoraro, Guermond, Maier, arXiv:2612.29640, 2026.
+#
+##
+
+subsection A - Scheduler
+  set basename          = radial_implosion
+  set final time        = .3
+  set timer granularity = 0.3
+  set tasks             = quantities 
+  set max cycles        = 0
+  set align time steps  = true
+end
+subsection B - Equation
+  set dimension                     = 2
+  set equation                      = euler barotropic all mach
+  set barotropic equation of state  = isentropic
+  
+	subsection isentropic
+    set k     = 1
+    set gamma = 2.
+  end
+  
+	subsection cutoff
+    set a max        = 1
+    set mach number  = 1
+  end
+end
+subsection C - Discretization
+  set finite element ansatz        = dG Q1
+  set geometry                     = rectangular domain
+  set mesh refinement              = 0
+ 
+ subsection rectangular domain
+    set position bottom left      = -1, -1
+    set position top right        = 1, 1
+    set subdivisions x            = 200
+    set subdivisions y            = 200
+    
+		set boundary condition left   = periodic
+    set boundary condition right  = periodic
+    set boundary condition bottom = periodic
+    set boundary condition top    = periodic
+  end
+end
+subsection E - InitialValues
+  set configuration = radial implosion
+  set direction     = 1, 0
+  set position      = 0, 0
+end
+
+subsection F - HyperbolicModule
+  subsection limiter
+    set iterations        = 2
+    set relaxation factor = 4
+  end
+end
+
+subsection H - TimeIntegrator
+  set time stepping scheme     = gsa imex 22
+  set cfl min                  = 0.45
+  set cfl max                  = 0.45
+  set cfl recovery strategy    = cruise control
+end
+
+subsection J - Quantities
+	set interior manifolds           = interior : 0. : instantaneous
+  set quantities                   = rho, m_1, m_2
+end
