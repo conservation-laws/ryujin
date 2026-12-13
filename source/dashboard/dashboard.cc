@@ -308,6 +308,14 @@ namespace ryujin
       const double progress =
           data.t_final > 0. ? std::clamp(data.t / data.t_final, 0., 1.) : 0.;
 
+      const double time_scale =
+          data.t_final > 0. ? std::abs(data.t_final) : std::abs(data.t);
+      const bool use_scientific =
+          time_scale > 0. && (time_scale < 1.e-3 || time_scale >= 1.e5);
+      const std::string formatted_t = use_scientific
+                                          ? std::format("{:.6e}", data.t)
+                                          : std::format("{:.8f}", data.t);
+
       auto header = vbox({
           hbox({
               /* The version is also shown in the footer: */
@@ -320,7 +328,7 @@ namespace ryujin
               caption("   cycle "),
               text(std::format("{}", data.cycle)) | bold,
               caption("   t = "),
-              text(std::format("{:.8f}", data.t)) | bold,
+              text(formatted_t) | bold,
               muted(std::format(" / {:.4g}", data.t_final)),
               filler(),
               caption("ETA "),
@@ -377,7 +385,13 @@ namespace ryujin
           nice_scale(1.1 * *std::max_element(wall_history.end() - recent,
                                              wall_history.end()));
 
-      auto throughput = vbox({
+      const auto format_substep_cost = [](const double m_dofs_per_sec) {
+        if (m_dofs_per_sec > 0.)
+          return std::format(" {:9.3e} s/Qdof/substep", 1.e-6 / m_dofs_per_sec);
+        return std::string("       --  s/Qdof/substep");
+      };
+
+      Elements throughput_rows = {
           hbox({
               filler(),
               digital(data.wall_m_dofs_per_sec),
@@ -399,17 +413,28 @@ namespace ryujin
               filler(),
               sparkline(compute_history, 14, theme.highlight),
           }),
-          hbox({
-              caption("WALL"),
-              text(std::format(" {:9.3f} MQ/s ", data.wall_m_dofs_per_sec)),
-              filler(),
-              sparkline(wall_history, 14, theme.good),
-          }),
-          hbox({
-              caption("rate"),
-              text(std::format(" {:9.2f} cycles/s", data.cycles_per_second)),
-          }),
-      });
+      };
+      if (!data.device)
+        throughput_rows.push_back(hbox({
+            caption("    "),
+            muted(format_substep_cost(data.compute_m_dofs_per_sec)),
+        }));
+      throughput_rows.push_back(hbox({
+          caption("WALL"),
+          text(std::format(" {:9.3f} MQ/s ", data.wall_m_dofs_per_sec)),
+          filler(),
+          sparkline(wall_history, 14, theme.good),
+      }));
+      throughput_rows.push_back(hbox({
+          caption("    "),
+          muted(format_substep_cost(data.wall_m_dofs_per_sec)),
+      }));
+      throughput_rows.push_back(hbox({
+          caption("rate"),
+          text(std::format(" {:9.2f} cycles/s", data.cycles_per_second)),
+      }));
+
+      auto throughput = vbox(std::move(throughput_rows));
 
       /*
        * Throughput history: an area chart of the most recent wall

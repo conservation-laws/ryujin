@@ -8,6 +8,7 @@
 #include <deal.II/base/utilities.h>
 
 #include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <iomanip>
 #include <limits>
@@ -33,8 +34,15 @@ namespace ryujin
       }
 
       std::ostringstream secondary;
-      secondary << "at time t = " << std::setprecision(8) << std::fixed
-                << data.t;
+      const double time_scale =
+          data.t_final > 0. ? std::abs(data.t_final) : std::abs(data.t);
+      const bool use_scientific =
+          time_scale > 0. && (time_scale < 1.e-3 || time_scale >= 1.e5);
+      secondary << "at time t = ";
+      if (use_scientific)
+        secondary << std::setprecision(6) << std::scientific << data.t;
+      else
+        secondary << std::setprecision(8) << std::fixed << data.t;
 
       const auto pad = [](const std::string &text) {
         const int size = text.size();
