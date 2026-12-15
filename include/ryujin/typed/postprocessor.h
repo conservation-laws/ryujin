@@ -37,7 +37,7 @@ namespace ryujin
    * ```
    * Postprocessor<Description, dim, Number> postprocessor(
    *     offline_data, hyperbolic_system, parabolic_system,
-   *     initial_precomputed, {"alpha"}, {alpha});
+   *     initial_precomputed);
    * const auto selection = postprocessor.prepare(selected_component_names);
    * // ...
    * const auto components = postprocessor.extract(selection, state_vector);
@@ -89,6 +89,7 @@ namespace ryujin
       precomputed,
       initial_precomputed,
       dynamic_state,
+      registered,
     };
 
     /**
@@ -186,20 +187,42 @@ namespace ryujin
             {Section::dynamic_state, &parabolic_system_->state_names(dim)},
     };
 
+#ifdef DEBUG
+    for (const auto &it : this->registrations_)
+      for (const auto &name : it.first)
+        for (const auto &[section, names] : sections)
+          Assert(std::find(names->begin(), names->end(), name) == names->end(),
+                 dealii::ExcMessage("The registered quantity \"" + name +
+                                    "\" coincides with a component name."));
+#endif
+
     /*
      * Look up a component name and return its section, its index, and
-     * the number of components of the section:
+     * the number of components following it in its list of names. The
+     * index of a registered quantity is its position in the concatenated
+     * list of all registered names:
      */
     const auto find = [&](const std::string &name)
         -> std::optional<std::tuple<Section, unsigned int, unsigned int>> {
-      for (const auto &[section, names] : sections) {
-        const auto pos = std::find(names->begin(), names->end(), name);
-        if (pos != names->end())
+      const auto find_in = [&](const auto &names) {
+        const auto pos = std::find(names.begin(), names.end(), name);
+        return std::make_pair(static_cast<unsigned int>(pos - names.begin()),
+                              static_cast<unsigned int>(names.end() - pos));
+      };
+
+      for (const auto &[section, names] : sections)
+        if (const auto [index, n_remaining] = find_in(*names); n_remaining > 0)
+          return std::make_tuple(section, index, n_remaining);
+
+      unsigned int offset = 0;
+      for (const auto &it : this->registrations_) {
+        if (const auto [index, n_remaining] = find_in(it.first);
+            n_remaining > 0)
           return std::make_tuple(
-              section,
-              static_cast<unsigned int>(pos - names->begin()),
-              static_cast<unsigned int>(names->size()));
+              Section::registered, offset + index, n_remaining);
+        offset += it.first.size();
       }
+
       return std::nullopt;
     };
 
@@ -225,10 +248,10 @@ namespace ryujin
                   dealii::ExcMessage(
                       "Invalid component name: \"" + entry +
                       "\" is not a valid conserved, primitive, precomputed, "
-                      "initial, parabolic, or postprocessed "
+                      "initial, parabolic, registered, or postprocessed "
                       "component name."));
 
-      const auto [section, index, n_names] = *found;
+      const auto [section, index, n_remaining] = *found;
       const unsigned int n_operands =
           operation == Operation::vorticity ? dim : 1;
 
@@ -236,7 +259,7 @@ namespace ryujin
                   dealii::ExcMessage("Invalid component name: \"" + entry +
                                      "\": the vorticity is not defined in "
                                      "one spatial dimension."));
-      AssertThrow(index + n_operands <= n_names,
+      AssertThrow(n_operands <= n_remaining,
                   dealii::ExcMessage("Invalid component name: \"" + entry +
                                      "\": the vorticity requires dim "
                                      "consecutive components."));
@@ -302,10 +325,11 @@ namespace ryujin
     }
 
     /*
-     * Set up the components, and a view for every parabolic component, on
-     * the host, and copy them into arrays residing on the memory space.
+     * Set up the components, and a view for every parabolic and registered
+     * component, on the host, and copy them into arrays residing on the
+     * memory space.
      *
-     * A parabolic component might be stored in the continuous finite
+     * Such a component might be stored in the continuous finite
      * element space while the hyperbolic system uses a discontinuous
      * ansatz, or vice versa. For such a component we translate the
      * OfflineData index map into the local numbering of the vector and
@@ -327,13 +351,41 @@ namespace ryujin
     auto *host_components = reader_storage.components.view();
     auto *host_scalars = reader_storage.scalars.view();
 
+    /*
+     * Return the registered quantity with the given index. The callback
+     * of a group is invoked when the first of its quantities is requested:
+     */
+    const auto &registrations = this->registrations_;
+    std::vector<const std::vector<ScalarVector<Number>> *> groups(
+        registrations.size(), nullptr);
+
+    const auto registered =
+        [&](unsigned int index) -> const ScalarVector<Number> & {
+      unsigned int g = 0;
+      for (; index >= registrations[g].first.size(); ++g)
+        index -= registrations[g].first.size();
+
+      const auto &[names, callback] = registrations[g];
+
+      if (groups[g] == nullptr) {
+        groups[g] = &callback(state_vector);
+        Assert(groups[g]->size() == names.size(),
+               dealii::ExcMessage("The callback of the registered quantity \"" +
+                                  names[index] +
+                                  "\" returned a wrong number of vectors."));
+      }
+      return (*groups[g])[index];
+    };
+
     for (unsigned int k = 0; k < n_components; ++k) {
       const auto section = Section(selected[k].first);
       const auto index = selected[k].second;
       host_components[k] = {section, index, false};
 
-      if (section == Section::dynamic_state) {
-        const auto &vector = state_vector.dynamic_state[index];
+      if (section == Section::dynamic_state || section == Section::registered) {
+        const auto &vector = section == Section::dynamic_state
+                                 ? state_vector.dynamic_state[index]
+                                 : registered(index);
         copy_to_memory_space<MemorySpace>(vector);
         host_scalars[k] = vector.template view<1, MemorySpace>();
 

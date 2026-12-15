@@ -165,6 +165,10 @@ namespace ryujin
   {
     RYUJIN_DEBUG_ANNOUNCE();
 
+    /* Nothing to write without quantities, or levelsets without manifolds: */
+    if (selection_.size() == 0 || (levelsets_ && manifolds_.empty()))
+      return;
+
     /*
      * Extract quantities and store in ScalarHostVectors so that we can
      * call DataOut::add_data_vector()

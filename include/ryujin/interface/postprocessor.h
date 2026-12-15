@@ -8,7 +8,11 @@
 #include <ryujin/base/compile_time_options.h>
 #include <ryujin/linear_algebra/state_vector.h>
 
+#include <deal.II/base/exceptions.h>
+
+#include <algorithm>
 #include <cstdint>
+#include <functional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -41,6 +45,9 @@ namespace ryujin
      *      \mathbf q_i = \frac{1}{m_i}\sum_{j\in \mathcal{J}(i)}
      *                    \mathbf{c}_{ij} \times \mathbf{u}_j.
      *    \f]
+     *
+     * Further quantities can be made selectable by name with
+     * register_quantities().
      *
      * A single postprocessor serves several callers: every caller stores
      * the selection returned by prepare() and passes it to extract().
@@ -100,6 +107,29 @@ namespace ryujin
       };
 
       /**
+       * A callback that computes a group of registered quantities for the
+       * given state vector and returns them as one scalar vector per
+       * registered name. The returned reference has to remain valid until
+       * the calling extract() function returns.
+       */
+      using Callback = std::function<const std::vector<ScalarVector<Number>> &(
+          const StateVector<Number> &)>;
+
+      /**
+       * Register a group of quantities that can be selected by the given
+       * @p names. The @p callback is invoked on the host, once per call to
+       * extract(), if at least one name of the group is selected.
+       *
+       * @note Quantities have to be registered before they are selected
+       * with prepare(). A name must not be registered twice and must not
+       * coincide with the name of a component of the hyperbolic or
+       * parabolic system. In release mode an invalid registration is
+       * ignored.
+       */
+      void register_quantities(const std::vector<std::string> &names,
+                               Callback callback) const;
+
+      /**
        * Look up the list of @p selected component names and return the
        * corresponding selection.
        *
@@ -144,6 +174,37 @@ namespace ryujin
                            const unsigned int *indices,
                            const unsigned int n_points,
                            Number *values) const = 0;
+
+    protected:
+      /**
+       * The registered groups of quantities: the names and the callback. A
+       * registered quantity is identified by its position in the
+       * concatenated list of names.
+       */
+      mutable std::vector<std::pair<std::vector<std::string>, Callback>>
+          registrations_;
     };
+
+
+#ifndef DOXYGEN
+    template <int dim, typename Number>
+    void Postprocessor<dim, Number>::register_quantities(
+        const std::vector<std::string> &names, Callback callback) const
+    {
+      bool valid = !names.empty() && callback;
+      for (const auto &name : names) {
+        valid &= std::count(names.begin(), names.end(), name) == 1;
+        for (const auto &it : registrations_)
+          valid &= std::count(it.first.begin(), it.first.end(), name) == 0;
+      }
+
+      Assert(valid,
+             dealii::ExcMessage("A registration requires a callback and at "
+                                "least one name that is not yet registered."));
+
+      if (valid)
+        registrations_.emplace_back(names, std::move(callback));
+    }
+#endif
   } // namespace Interface
 } // namespace ryujin
