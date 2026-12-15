@@ -7,6 +7,7 @@
 
 #include <cmath>
 #include <iostream>
+#include <valarray>
 #include <vector>
 
 //
@@ -21,52 +22,36 @@
 
 using namespace ryujin;
 
-using Vector = std::vector<double>;
+using Vector = std::valarray<double>;
 using Matrix = std::vector<Vector>;
 
 constexpr double tolerance = 1.e-12;
 
 /* Convert a tableau with omitted trailing zeros into a square matrix: */
-Matrix expand(const Matrix &a, const std::size_t n)
+Matrix expand(const std::vector<std::vector<double>> &a, const std::size_t n)
 {
-  Matrix result(n, Vector(n, 0.));
+  Matrix result(n, Vector(n));
   for (std::size_t l = 0; l < n; ++l)
     for (std::size_t k = 0; k < n; ++k)
       result[l][k] = ButcherTableau<double>::entry(a, l, k);
   return result;
 }
 
-Vector apply(const Matrix &a, const Vector &x)
-{
-  Vector result(x.size(), 0.);
-  for (std::size_t l = 0; l < x.size(); ++l)
-    for (std::size_t k = 0; k < x.size(); ++k)
-      result[l] += a[l][k] * x[k];
-  return result;
-}
-
-double dot(const Vector &x, const Vector &y)
-{
-  double result = 0.;
-  for (std::size_t l = 0; l < x.size(); ++l)
-    result += x[l] * y[l];
-  return result;
-}
-
-Vector multiply(const Vector &x, const Vector &y)
+Vector multiply(const Matrix &a, const Vector &x)
 {
   Vector result(x.size());
   for (std::size_t l = 0; l < x.size(); ++l)
-    result[l] = x[l] * y[l];
+    result[l] = (a[l] * x).sum();
   return result;
 }
 
-void test(const ButcherTableau<double> &tableau, const std::string &name)
+void test(const RungeKuttaMethod method, const std::string &name)
 {
   using Type = ButcherTableau<double>::Type;
 
-  const auto &c = tableau.c;
-  const std::size_t n = c.size();
+  const auto tableau = butcher_tableau<double>(method);
+  const std::size_t n = tableau.c.size();
+  const Vector c(tableau.c.data(), n);
   const auto type = tableau.type();
 
   /* All tableaux that take part in the scheme: */
@@ -76,20 +61,18 @@ void test(const ButcherTableau<double> &tableau, const std::string &name)
   if (type != Type::erk)
     tableaux.push_back(expand(tableau.a_implicit, n));
 
-  const Vector one(n, 1.);
-
   /* The abscissae of a tableau are its row sums: */
   std::vector<Vector> abscissae;
   for (const auto &a : tableaux)
-    abscissae.push_back(apply(a, one));
+    abscissae.push_back(multiply(a, Vector(1., n)));
 
   unsigned int solves = 0;
   if (type != Type::erk)
     for (std::size_t l = 0; l < n; ++l)
       solves += tableaux.back()[l][l] != 0. ? 1 : 0;
 
-  bool consistent = std::abs(c.front()) < tolerance && //
-                    std::abs(c.back() - 1.) < tolerance;
+  bool consistent = std::abs(c[0]) < tolerance && //
+                    std::abs(c[n - 1] - 1.) < tolerance;
   for (std::size_t s = 0; s < tableaux.size(); ++s) {
     const bool is_explicit = type != Type::dirk && s == 0;
     for (std::size_t l = 0; l < n; ++l)
@@ -97,9 +80,7 @@ void test(const ButcherTableau<double> &tableau, const std::string &name)
         consistent = consistent && std::abs(abscissae[s][l] - c[l]) < tolerance;
   }
 
-  /* The weights are the last row of the tableau: */
-
-  const auto check = [&](const auto &defect) {
+  const auto check = [](const double defect) {
     return std::abs(defect) < tolerance;
   };
 
@@ -109,29 +90,29 @@ void test(const ButcherTableau<double> &tableau, const std::string &name)
   bool order_4 = type != Type::imex; /* not verified for imex */
 
   for (const auto &a_b : tableaux) {
+    /* The weights are the last row of the tableau: */
     const auto &b = a_b.back();
-    order_1 = order_1 && check(dot(b, one) - 1.);
+    order_1 = order_1 && check(b.sum() - 1.);
 
-    for (std::size_t s = 0; s < tableaux.size(); ++s) {
-      const auto &c_s = abscissae[s];
-      order_2 = order_2 && check(dot(b, c_s) - 1. / 2.);
+    for (const auto &c_s : abscissae) {
+      order_2 = order_2 && check((b * c_s).sum() - 1. / 2.);
 
       for (const auto &c_t : abscissae)
-        order_3 = order_3 && check(dot(b, multiply(c_s, c_t)) - 1. / 3.);
+        order_3 = order_3 && check((b * c_s * c_t).sum() - 1. / 3.);
 
       for (const auto &a : tableaux)
-        order_3 = order_3 && check(dot(b, apply(a, c_s)) - 1. / 6.);
+        order_3 = order_3 && check((b * multiply(a, c_s)).sum() - 1. / 6.);
     }
 
     /* Fourth order conditions of a single tableau: */
     if (type != Type::imex) {
       const auto &a = a_b;
-      const auto c2 = multiply(c, c);
-      const auto ac = apply(a, c);
-      order_4 = order_4 && check(dot(b, multiply(c2, c)) - 1. / 4.);
-      order_4 = order_4 && check(dot(b, multiply(c, ac)) - 1. / 8.);
-      order_4 = order_4 && check(dot(b, apply(a, c2)) - 1. / 12.);
-      order_4 = order_4 && check(dot(b, apply(a, ac)) - 1. / 24.);
+      const Vector c2 = c * c;
+      const Vector ac = multiply(a, c);
+      order_4 = order_4 && check((b * c2 * c).sum() - 1. / 4.);
+      order_4 = order_4 && check((b * c * ac).sum() - 1. / 8.);
+      order_4 = order_4 && check((b * multiply(a, c2)).sum() - 1. / 12.);
+      order_4 = order_4 && check((b * multiply(a, ac)).sum() - 1. / 24.);
     }
   }
 
@@ -154,23 +135,17 @@ int main()
 {
   using enum RungeKuttaMethod;
 
-  const auto run = [](const RungeKuttaMethod method, const std::string &name) {
-    test(butcher_tableau<double>(method), name);
-  };
-
-  run(erk_11, "erk 11");
-  run(erk_22, "erk 22");
-  run(erk_33, "erk 33");
-  run(erk_43, "erk 43");
-  run(erk_54, "erk 54");
-  run(imex_11, "imex 11");
-  run(imex_22, "imex 22");
-  run(imex_33, "imex 33");
-  run(gsa_imex_22, "gsa imex 22");
-  run(gsa_imex_43, "gsa imex 43");
-  run(dirk_midpoint, "dirk midpoint");
-  run(dirk_22, "dirk 22");
-  run(dirk_23, "dirk 23");
-
-  return 0;
+  test(erk_11, "erk 11");
+  test(erk_22, "erk 22");
+  test(erk_33, "erk 33");
+  test(erk_43, "erk 43");
+  test(erk_54, "erk 54");
+  test(imex_11, "imex 11");
+  test(imex_22, "imex 22");
+  test(imex_33, "imex 33");
+  test(gsa_imex_22, "gsa imex 22");
+  test(gsa_imex_43, "gsa imex 43");
+  test(dirk_midpoint, "dirk midpoint");
+  test(dirk_22, "dirk 22");
+  test(dirk_23, "dirk 23");
 }

@@ -3,6 +3,8 @@
 // Copyright (C) 2026 by the ryujin authors
 //
 
+#include "offline_data_helpers.h"
+
 #include <ryujin/base/mpi_ensemble.h>
 #include <ryujin/discretization/discretization.h>
 #include <ryujin/discretization/offline_data.h>
@@ -21,14 +23,13 @@
 //
 // Regression test for everything that OfflineData computes. All printed
 // quantities are independent of the numbering of degrees of freedom and of
-// the summation order (up to round-off) so that the test can be used to
-// verify a change of the setup algorithms. Bilinear forms such as
+// the summation order (up to round-off). Bilinear forms such as
 // sum_ij g(x_i) m_ij h(x_j) with two different functions g and h detect
 // misplaced entries in a matrix.
 //
-// On periodic meshes the numbering decides whether the master degree of
-// freedom sits on the bottom or on the top boundary. We therefore map the
-// top boundary y = 2 onto y = 0 before evaluating g and h.
+// On periodic cG meshes the numbering decides whether the master degree of
+// freedom sits at y = 0 or y = 2. We thus map y = 2 onto y = 0 before
+// evaluating g and h.
 //
 
 using namespace ryujin;
@@ -269,95 +270,35 @@ void test(const std::string &name,
 }
 
 
-namespace
-{
-  std::string domain_2d(const std::string &ansatz,
-                        const unsigned int refinement,
-                        const std::string &extra = "",
-                        const std::string &domain_extra = "",
-                        const std::string &bc_x = "slip",
-                        const std::string &bc_y = "dirichlet")
-  {
-    return "subsection Discretization\n"
-           "  set finite element ansatz = " +
-           ansatz + "\n" +
-           "  set geometry = rectangular domain\n"
-           "  set mesh refinement = " +
-           std::to_string(refinement) + "\n" + extra +
-           "  subsection rectangular domain\n"
-           "    set position bottom left = 0, 0\n"
-           "    set position top right = 1, 2\n"
-           "    set subdivisions y = 2\n" +
-           domain_extra + "    set boundary condition left = " + bc_x +
-           "\n    set boundary condition right = " + bc_x +
-           "\n    set boundary condition bottom = " + bc_y +
-           "\n    set boundary condition top = " + bc_y +
-           "\n  end\n"
-           "end\n";
-  }
-
-  std::string domain_3d(const std::string &ansatz,
-                        const unsigned int refinement,
-                        const std::string &extra = "",
-                        const std::string &domain_extra = "")
-  {
-    return "subsection Discretization\n"
-           "  set finite element ansatz = " +
-           ansatz + "\n" +
-           "  set geometry = rectangular domain\n"
-           "  set mesh refinement = " +
-           std::to_string(refinement) + "\n" + extra +
-           "  subsection rectangular domain\n"
-           "    set position bottom left = 0, 0, 0\n"
-           "    set position top right = 1, 1, 2\n"
-           "    set subdivisions x = 2\n" +
-           domain_extra +
-           "    set boundary condition left = slip\n"
-           "    set boundary condition right = slip\n"
-           "    set boundary condition bottom = dirichlet\n"
-           "    set boundary condition top = dirichlet\n"
-           "    set boundary condition back = no slip\n"
-           "    set boundary condition front = no slip\n"
-           "  end\n"
-           "end\n";
-  }
-} // namespace
-
-
 int main(int argc, char *argv[])
 {
   Utilities::MPI::MPI_InitFinalize mpi_initialization(argc, argv);
 
   std::cout << std::scientific << std::setprecision(10);
 
-  const std::string hanging = "  set mesh local refinement = 1\n"
-                              "  set mesh local refinement region = x - 0.5\n";
   const std::string transformed =
       "    set transformation = x + 0.1*sin(y); y + 0.1*x*x\n";
+  const std::string transformed_3d =
+      "    set transformation = x; y; z + 0.25*z*x*x\n";
 
-  test<2>("cG Q1", domain_2d("cG Q1", 3));
-  test<2>("cG Q2", domain_2d("cG Q2", 2));
-  test<2>("cG Q3", domain_2d("cG Q3", 2));
-  test<2>("cG Q1 periodic",
-          domain_2d("cG Q1", 3, "", "", "slip", "periodic"),
-          true);
-  test<2>("cG Q1 hanging", domain_2d("cG Q1", 2, hanging));
-  test<2>("cG Q2 hanging", domain_2d("cG Q2", 2, hanging));
+  test<2>("cG Q1", domain<2>("cG Q1", 3));
+  test<2>("cG Q2", domain<2>("cG Q2", 2));
+  test<2>("cG Q3", domain<2>("cG Q3", 2));
+  test<2>("cG Q1 periodic", domain<2>("cG Q1", 3, "", periodic_y), true);
+  test<2>("cG Q1 hanging", domain<2>("cG Q1", 2, hanging));
+  test<2>("cG Q2 hanging", domain<2>("cG Q2", 2, hanging));
   test<2>("cG Q1 hanging periodic",
-          domain_2d("cG Q1", 2, hanging, "", "slip", "periodic"),
+          domain<2>("cG Q1", 2, hanging, periodic_y),
           true);
-  test<2>("cG Q2 transformed", domain_2d("cG Q2", 3, "", transformed));
-  test<2>("dG Q1", domain_2d("dG Q1", 3));
-  test<2>("dG Q2", domain_2d("dG Q2", 2));
-  test<2>("dG Q1 periodic", domain_2d("dG Q1", 3, "", "", "slip", "periodic"));
-  test<3>("cG Q1 3D", domain_3d("cG Q1", 2));
-  test<3>("cG Q2 3D hanging", domain_3d("cG Q2", 0, hanging));
-  test<3>(
-      "cG Q1 3D transformed",
-      domain_3d(
-          "cG Q1", 2, "", "    set transformation = x; y; z + 0.25*z*x*x\n"));
+  test<2>("cG Q2 transformed", domain<2>("cG Q2", 3, "", transformed));
+  test<2>("dG Q1", domain<2>("dG Q1", 3));
+  test<2>("dG Q2", domain<2>("dG Q2", 2));
+  test<2>("dG Q1 periodic", domain<2>("dG Q1", 3, "", periodic_y));
+  test<3>("cG Q1 3D", domain<3>("cG Q1", 2));
+  test<3>("cG Q2 3D hanging", domain<3>("cG Q2", 0, hanging));
+  test<3>("cG Q1 3D transformed", domain<3>("cG Q1", 2, "", transformed_3d));
 
   /* Enough cells for code paths that split up cell loops into chunks: */
-  test<2>("cG Q1 large", domain_2d("cG Q1", 7));
-  test<2>("dG Q1 large", domain_2d("dG Q1", 7));
+  test<2>("cG Q1 large", domain<2>("cG Q1", 7));
+  test<2>("dG Q1 large", domain<2>("dG Q1", 7));
 }

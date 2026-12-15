@@ -3,6 +3,8 @@
 // Copyright (C) 2026 by the ryujin authors
 //
 
+#include "offline_data_helpers.h"
+
 #include <ryujin/base/mpi_ensemble.h>
 #include <ryujin/discretization/discretization.h>
 #include <ryujin/discretization/offline_data.h>
@@ -10,12 +12,12 @@
 #include <deal.II/base/mpi.h>
 #include <deal.II/base/parameter_acceptor.h>
 
-#include <functional>
 #include <iostream>
 #include <limits>
 #include <map>
 #include <sstream>
 #include <string>
+#include <utility>
 #include <vector>
 
 //
@@ -33,26 +35,17 @@ namespace
 {
   using Data = std::map<std::string, std::vector<double>>;
 
-  struct Snapshot {
-    Data topology;
-    Data geometry;
-    double measure_of_omega;
-    double n_boundary_map_entries;
-  };
-
-  template <int dim>
-  using Transformation = std::function<Point<dim>(
-      const typename Triangulation<dim>::cell_iterator &, const Point<dim> &)>;
-
+  /* Return all topological and all geometric data: */
   template <int dim, typename Number>
-  void
-  read_sparsity_and_matrices(const OfflineData<dim, dim, Number> &offline_data,
-                             Snapshot &snapshot)
+  std::pair<Data, Data>
+  take_snapshot(const OfflineData<dim, dim, Number> &offline_data)
   {
+    Data topology, geometry;
+
     const unsigned int n_owned = offline_data.n_locally_owned();
     const auto sparsity = offline_data.sparsity_pattern().view();
 
-    auto &columns = snapshot.topology["sparsity pattern"];
+    auto &columns = topology["sparsity pattern"];
     for (unsigned int i = 0; i < n_owned; ++i) {
       const unsigned int stride = sparsity.stride_of_row(i);
       const unsigned int *js = sparsity.columns(i);
@@ -65,7 +58,7 @@ namespace
                           const auto &matrix,
                           const bool with_transposed) {
       const auto view = matrix.view();
-      auto &entries = snapshot.geometry[name];
+      auto &entries = geometry[name];
       for (unsigned int i = 0; i < n_owned; ++i)
         for (unsigned int c = 0; c < sparsity.row_length(i); ++c) {
           entries.push_back(view.read_entry(i, c));
@@ -82,7 +75,7 @@ namespace
     }
 
     const auto cij = offline_data.cij_matrix().view();
-    auto &cij_entries = snapshot.geometry["cij"];
+    auto &cij_entries = geometry["cij"];
     for (unsigned int i = 0; i < n_owned; ++i)
       for (unsigned int c = 0; c < sparsity.row_length(i); ++c) {
         const Tensor<1, dim> entry = cij.read_tensor(i, c);
@@ -92,28 +85,16 @@ namespace
           cij_entries.push_back(transposed[d]);
         }
       }
-  }
-
-
-  template <int dim, typename Number>
-  Snapshot take_snapshot(const OfflineData<dim, dim, Number> &offline_data)
-  {
-    Snapshot snapshot;
-    read_sparsity_and_matrices(offline_data, snapshot);
-
-    auto &topology = snapshot.topology;
-    auto &geometry = snapshot.geometry;
 
     topology["index ranges"] = {double(offline_data.n_locally_owned()),
                                 double(offline_data.n_locally_internal()),
                                 double(offline_data.n_locally_relevant()),
                                 double(offline_data.n_export_indices())};
 
-    const auto copy_indices = [](auto &target, const auto &map) {
-      target.assign(map.begin(), map.end());
-    };
-    copy_indices(topology["dg_to_cg"], offline_data.dg_to_cg_index_map());
-    copy_indices(topology["cg_to_dg"], offline_data.cg_to_dg_index_map());
+    const auto &dg_to_cg = offline_data.dg_to_cg_index_map();
+    topology["dg_to_cg"].assign(dg_to_cg.begin(), dg_to_cg.end());
+    const auto &cg_to_dg = offline_data.cg_to_dg_index_map();
+    topology["cg_to_dg"].assign(cg_to_dg.begin(), cg_to_dg.end());
 
     const auto &boundary_indices = offline_data.boundary_indices();
     const auto *boundary_index = boundary_indices.view();
@@ -167,17 +148,7 @@ namespace
       read_boundary_map(geometry["level boundary map"], level_map[level]);
     }
 
-    snapshot.measure_of_omega = offline_data.measure_of_omega();
-    snapshot.n_boundary_map_entries = Utilities::MPI::sum(
-        double(offline_data.boundary_map().size()), MPI_COMM_WORLD);
-    return snapshot;
-  }
-
-
-  /* The level mass is stored in single precision. */
-  double tolerance(const std::string &name)
-  {
-    return name == "level mass" ? 1.e-4 : 1.e-10;
+    return {topology, geometry};
   }
 
 
@@ -185,7 +156,6 @@ namespace
                         const Data &left,
                         const Data &right)
   {
-    /* The sets of keys coincide on all ranks. */
     std::string result;
     for (const auto &[name, left_values] : left) {
       const auto &right_values = right.at(name);
@@ -197,7 +167,9 @@ namespace
           difference =
               std::max(difference, std::abs(left_values[k] - right_values[k]));
 
-      if (Utilities::MPI::max(difference, MPI_COMM_WORLD) > tolerance(name))
+      /* The level mass is stored in single precision. */
+      const double tolerance = name == "level mass" ? 1.e-4 : 1.e-10;
+      if (Utilities::MPI::max(difference, MPI_COMM_WORLD) > tolerance)
         result += " [" + name + "]";
     }
 
@@ -211,12 +183,16 @@ namespace
 template <int dim>
 void test(const std::string &name,
           const std::string &parameter_string,
-          const Transformation<dim> &transformation)
+          const auto &transformation)
 {
   MPIEnsemble mpi_ensemble(MPI_COMM_WORLD);
+  const bool is_root = Utilities::MPI::this_mpi_process(MPI_COMM_WORLD) == 0;
 
-  Snapshot initial, updated, restored, fresh;
-  bool partitioner_kept = false;
+  if (is_root)
+    std::cout << name << std::endl;
+
+  /* Pairs of topological and geometric data: */
+  std::pair<Data, Data> initial, updated, restored, fresh;
 
   {
     Discretization<dim> discretization(mpi_ensemble);
@@ -224,17 +200,32 @@ void test(const std::string &name,
     std::stringstream parameters(parameter_string);
     ParameterAcceptor::initialize(parameters);
 
+    const auto n_boundary_map_entries = [&]() {
+      return Utilities::MPI::sum(double(offline_data.boundary_map().size()),
+                                 MPI_COMM_WORLD);
+    };
+
     discretization.prepare("test");
     offline_data.prepare(/*problem dimension*/ 1, /*precomputed values*/ 1);
     initial = take_snapshot(offline_data);
     const auto partitioner = offline_data.scalar_partitioner();
+    const double measure = offline_data.measure_of_omega();
+    const double n_entries = n_boundary_map_entries();
 
     discretization.transformation() = transformation;
     discretization.update_mapping();
     offline_data.update_geometry();
     updated = take_snapshot(offline_data);
 
-    partitioner_kept = partitioner == offline_data.scalar_partitioner();
+    const double n_entries_updated = n_boundary_map_entries();
+    if (is_root)
+      std::cout << "  measure of omega: " << measure << " -> "
+                << offline_data.measure_of_omega() << std::endl
+                << "  boundary map entries: " << n_entries << " -> "
+                << n_entries_updated << std::endl
+                << "  partitioner kept: "
+                << (partitioner == offline_data.scalar_partitioner())
+                << std::endl;
 
     discretization.transformation() = nullptr;
     discretization.update_mapping();
@@ -259,50 +250,12 @@ void test(const std::string &name,
     ParameterAcceptor::clear();
   }
 
-  if (Utilities::MPI::this_mpi_process(MPI_COMM_WORLD) == 0) {
-    std::cout << name << std::endl;
-    std::cout << "  measure of omega: " << initial.measure_of_omega << " -> "
-              << updated.measure_of_omega << std::endl;
-    std::cout << "  boundary map entries: " << initial.n_boundary_map_entries
-              << " -> " << updated.n_boundary_map_entries << std::endl;
-    std::cout << "  partitioner kept: " << partitioner_kept << std::endl;
-  }
-
-  print_comparison("topology unchanged", initial.topology, updated.topology);
-  print_comparison(
-      "topology matches prepare", fresh.topology, updated.topology);
-  print_comparison(
-      "geometry matches prepare", fresh.geometry, updated.geometry);
-  print_comparison("geometry restored", initial.geometry, restored.geometry);
+  const auto &[topology, geometry] = updated;
+  print_comparison("topology unchanged", initial.first, topology);
+  print_comparison("topology matches prepare", fresh.first, topology);
+  print_comparison("geometry matches prepare", fresh.second, geometry);
+  print_comparison("geometry restored", initial.second, restored.second);
 }
-
-
-namespace
-{
-  std::string domain(const std::string &ansatz,
-                     const unsigned int refinement,
-                     const std::string &bc_x = "slip",
-                     const std::string &bc_y = "dirichlet",
-                     const std::string &extra = "")
-  {
-    return "subsection Discretization\n"
-           "  set finite element ansatz = " +
-           ansatz + "\n" +
-           "  set geometry = rectangular domain\n"
-           "  set mesh refinement = " +
-           std::to_string(refinement) + "\n" + extra +
-           "  subsection rectangular domain\n"
-           "    set position bottom left = 0, 0\n"
-           "    set position top right = 1, 2\n"
-           "    set subdivisions y = 2\n"
-           "    set boundary condition left = " +
-           bc_x + "\n    set boundary condition right = " + bc_x +
-           "\n    set boundary condition bottom = " + bc_y +
-           "\n    set boundary condition top = " + bc_y +
-           "\n  end\n"
-           "end\n";
-  }
-} // namespace
 
 
 int main(int argc, char *argv[])
@@ -310,46 +263,28 @@ int main(int argc, char *argv[])
   Utilities::MPI::MPI_InitFinalize mpi_initialization(argc, argv);
 
   /* A transformation that is periodic in y direction: */
-  const Transformation<2> deformed = [](const auto &,
-                                        const Point<2> &x) -> Point<2> {
+  const auto deformed = [](const auto &, const Point<2> &x) -> Point<2> {
     return {x[0] + 0.1 * std::sin(numbers::PI * x[1]),
             x[1] + 0.1 * x[0] * x[0]};
   };
 
-  const Transformation<2> sheared = [](const auto &,
-                                       const Point<2> &x) -> Point<2> {
+  const auto sheared = [](const auto &, const Point<2> &x) -> Point<2> {
     return {x[0], x[1] + 2. * x[0]};
   };
 
-  const std::string hanging = "  set mesh local refinement = 1\n"
-                              "  set mesh local refinement region = x - 0.5\n";
+  const std::string slip = "    set boundary condition bottom = slip\n"
+                           "    set boundary condition top = slip\n";
 
-  test<2>("cG Q1", domain("cG Q1", 3), deformed);
-  test<2>("cG Q2", domain("cG Q2", 2), deformed);
-  test<2>("cG Q1 periodic", domain("cG Q1", 3, "slip", "periodic"), deformed);
-  test<2>("cG Q2 hanging",
-          domain("cG Q2", 2, "slip", "dirichlet", hanging),
-          deformed);
-  test<2>("cG Q1 merging corners", domain("cG Q1", 3, "slip", "slip"), sheared);
-  test<2>("dG Q1", domain("dG Q1", 3), deformed);
-  test<2>("dG Q2 periodic", domain("dG Q2", 2, "slip", "periodic"), deformed);
+  test<2>("cG Q1", domain<2>("cG Q1", 3), deformed);
+  test<2>("cG Q2", domain<2>("cG Q2", 2), deformed);
+  test<2>("cG Q1 periodic", domain<2>("cG Q1", 3, "", periodic_y), deformed);
+  test<2>("cG Q2 hanging", domain<2>("cG Q2", 2, hanging), deformed);
+  test<2>("cG Q1 merging corners", domain<2>("cG Q1", 3, "", slip), sheared);
+  test<2>("dG Q1", domain<2>("dG Q1", 3), deformed);
+  test<2>("dG Q2 periodic", domain<2>("dG Q2", 2, "", periodic_y), deformed);
 
   test<3>("cG Q1 3D",
-          "subsection Discretization\n"
-          "  set finite element ansatz = cG Q1\n"
-          "  set geometry = rectangular domain\n"
-          "  set mesh refinement = 2\n"
-          "  subsection rectangular domain\n"
-          "    set position bottom left = 0, 0, 0\n"
-          "    set position top right = 1, 1, 2\n"
-          "    set boundary condition left = slip\n"
-          "    set boundary condition right = slip\n"
-          "    set boundary condition bottom = dirichlet\n"
-          "    set boundary condition top = dirichlet\n"
-          "    set boundary condition back = no slip\n"
-          "    set boundary condition front = no slip\n"
-          "  end\n"
-          "end\n",
+          domain<3>("cG Q1", 2, "", "    set subdivisions x = 1\n"),
           [](const auto &, const Point<3> &x) -> Point<3> {
             return {x[0], x[1], x[2] + 0.25 * x[2] * x[0] * x[0]};
           });
