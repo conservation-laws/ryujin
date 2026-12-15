@@ -16,6 +16,10 @@
 #define NEWTON_ITERATIONS "0"
 #endif
 
+#ifndef STRICT_BOUNDS
+#define STRICT_BOUNDS "false"
+#endif
+
 using namespace ryujin::EulerAEOS;
 using namespace ryujin;
 using namespace dealii;
@@ -34,30 +38,21 @@ int main(int argc, char *argv[])
 
   std::stringstream parameters;
   parameters << "subsection HyperbolicSystem\n"
-             << "set compute strict bounds = false\n"
+             << "set compute strict bounds = " STRICT_BOUNDS "\n"
              << "end\n"
              << "subsection WaveSpeedEstimator\n"
              << "set newton max iterations = " NEWTON_ITERATIONS "\n"
              << "end" << std::endl;
   ParameterAcceptor::initialize(parameters);
 
-  const auto riemann_data = [&](const auto &state) {
-    const double rho = state[0];
-    const double u = state[1];
-    const double p = state[2];
-    const double gamma = state[3];
-
-    std::array<double, 5> result;
-    result[0] = rho;
-    result[1] = u;
-    result[2] = p;
-    result[3] = gamma;
+  /* state = [rho, u, p, gamma] */
+  const auto riemann_data = [&](const std::array<double, 4> &state) {
+    const auto &[rho, u, p, gamma] = state;
     const auto view = hyperbolic_system.view<dim, double>();
-    const double interpolation_b = view.eos_covolume_constant();
+    const double x = 1. - view.eos_covolume_constant() * rho;
     const double pinf = view.eos_interpolation_pinfty();
-    const double x = 1. - interpolation_b * rho;
-    result[4] = std::sqrt(gamma * (p + pinf) / (rho * x));
-    return result;
+    const double a = std::sqrt(gamma * (p + pinf) / (rho * x));
+    return std::array<double, 5>{rho, u, p, gamma, a};
   };
 
   const auto test = [&](const std::array<double, 4> &U_i,

@@ -28,24 +28,15 @@ int main(int argc, char *argv[])
   const auto wave_speed_estimator_view =
       wave_speed_estimator.view<dim, double>();
 
-  using state_type = dealii::Tensor<1, 1 + dim, double>;
-
-  const auto riemann_data = [&](const state_type &state) {
+  /* state = [rho, u] */
+  const auto riemann_data = [&](const std::array<double, 2> &state) {
     /* The view stores the selected equation of state, recreate it: */
     const auto view = hyperbolic_system.view<dim, double>();
-    const double rho = view.density(state);
-    const double m = view.momentum(state)[0];
-    const double u = m / rho;
-    const double a = view.beos_speed_of_sound(rho);
-
-    std::array<double, 2> result;
-    result[0] = u;
-    result[1] = a;
-
-    return result;
+    return std::array<double, 2>{state[1], view.beos_speed_of_sound(state[0])};
   };
 
-  const auto test = [&](const state_type &U_i, const state_type &U_j) {
+  const auto test = [&](const std::array<double, 2> &U_i,
+                        const std::array<double, 2> &U_j) {
     std::cout << std::endl;
     std::cout << U_i[0] << " " << U_i[1] << std::endl;
     std::cout << U_j[0] << " " << U_j[1] << std::endl;
@@ -67,24 +58,23 @@ int main(int argc, char *argv[])
   std::cout << std::setprecision(16);
   std::cout << std::scientific;
 
-  // TODO: implement actual test cases
+  /* Primitive states [rho, u]: */
+  for (const auto &eos : {"isentropic", "isothermal", "function"}) {
+    set_eos(eos);
 
-  state_type U_i;
-  U_i[0] = 1.;
-  U_i[1] = 0.;
-
-  state_type U_j;
-  U_j[0] = 1.;
-  U_j[1] = 0.;
-
-  set_eos("isentropic");
-  test(U_i, U_j);
-
-  set_eos("isothermal");
-  test(U_i, U_j);
-
-  set_eos("function");
-  test(U_i, U_j);
+    /* Identical states at rest: */
+    test({1., 0.}, {1., 0.});
+    /* Density jump at rest: */
+    test({1., 0.}, {0.125, 0.});
+    /* Colliding states: */
+    test({1., 2.}, {2., -3.});
+    /* Receding states: */
+    test({1., -2.}, {0.5, 1.});
+    /* Supersonic states moving to the right: */
+    test({0.5, 5.}, {2., 6.});
+    /* Dilute left state, dense and fast right state: */
+    test({1.e-3, 0.}, {10., -4.});
+  }
 
   return 0;
 }

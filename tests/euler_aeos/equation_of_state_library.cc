@@ -28,99 +28,53 @@ using namespace ryujin;
 using namespace dealii;
 
 /*
- * Create struct with default test values. Test values can be modified to
- * accomodate specific EOS.
+ * Evaluate the equation of state for a single state and for an array of
+ * states. The default test values can be replaced to accommodate a
+ * specific EOS.
  */
-struct testValues {
-  double rho_scalar = 1.4;
-  double e_scalar = 1.0 / 1.4 / 0.4;
-
-  std::array<double, 5> rho_array{{1.4, 1.3, 1.2, 1.1, 1.0}};
-  std::array<double, 5> e_array{{0.3, 0.2, 0.1, 0.05, 0.025}};
-};
-
 void test(const ryujin::EquationOfState &eos,
-          const testValues &tv = testValues())
+          const double rho = 1.4,
+          const double e = 1.0 / 1.4 / 0.4,
+          const std::array<double, 5> &rho_array = {{1.4, 1.3, 1.2, 1.1, 1.0}},
+          const std::array<double, 5> &e_array = {{0.3, 0.2, 0.1, 0.05, 0.025}})
 {
-  const auto print_array =
-      [](const std::string name, const auto array, auto &ostream) {
-        ostream << name << " =";
-        for (const auto &it : array)
-          ostream << " " << it;
-        ostream << std::endl;
-      };
-
   std::cout << std::setprecision(10);
   std::cout << std::scientific;
   std::cout << "name = " << eos.name() << std::endl;
 
-  {
-    auto rho = tv.rho_scalar;
-    auto e = tv.e_scalar;
+  const auto p = eos.pressure(rho, e);
 
-    const auto p = eos.pressure(rho, e);
-    const auto e_back = eos.specific_internal_energy(rho, p);
-    const auto s = eos.specific_entropy(rho, e);
-    const auto e_min = eos.cold_curve_bound(rho);
-    const auto T = eos.temperature(rho, e);
-    const auto c = eos.speed_of_sound(rho, e);
+  std::cout << "input rho      = " << rho << std::endl
+            << "input e        = " << e << std::endl
+            << "output p       = " << p << std::endl
+            << "check e_back   = " << eos.specific_internal_energy(rho, p)
+            << std::endl
+            << "check s        = " << eos.specific_entropy(rho, e) << std::endl
+            << "check e_min    = " << eos.cold_curve_bound(rho) << std::endl
+            << "check T        = " << eos.temperature(rho, e) << std::endl
+            << "check c        = " << eos.speed_of_sound(rho, e) << std::endl;
 
-    std::cout << "input rho      = " << rho << std::endl    //
-              << "input e        = " << e << std::endl      //
-              << "output p       = " << p << std::endl      //
-              << "check e_back   = " << e_back << std::endl //
-              << "check s        = " << s << std::endl      //
-              << "check e_min    = " << e_min << std::endl  //
-              << "check T        = " << T << std::endl      //
-              << "check c        = " << c << std::endl;     //
+  std::array<double, 5> p_array, e_back, c, T;
+  for (unsigned int i = 0; i < 5; ++i) {
+    p_array[i] = eos.pressure(rho_array[i], e_array[i]);
+    e_back[i] = eos.specific_internal_energy(rho_array[i], p_array[i]);
+    c[i] = eos.speed_of_sound(rho_array[i], e_array[i]);
+    T[i] = eos.temperature(rho_array[i], e_array[i]);
   }
 
-  {
-    auto rho = tv.rho_array;
-    auto e = tv.e_array;
+  const auto print_array = [](const std::string &name, const auto &array) {
+    std::cout << name << " =";
+    for (const auto &it : array)
+      std::cout << " " << it;
+    std::cout << std::endl;
+  };
 
-    std::array<double, 5> p;
-    std::array<double, 5> e_back;
-    std::array<double, 5> c;
-    std::array<double, 5> T;
-
-    std::transform(
-        std::begin(rho),
-        std::end(rho),
-        std::begin(e),
-        std::begin(p),
-        [&](const auto rho, const auto e) { return eos.pressure(rho, e); });
-
-    std::transform(std::begin(rho),
-                   std::end(rho),
-                   std::begin(p),
-                   std::begin(e_back),
-                   [&](const auto rho, const auto p) {
-                     return eos.specific_internal_energy(rho, p);
-                   });
-
-    std::transform(std::begin(rho),
-                   std::end(rho),
-                   std::begin(e),
-                   std::begin(c),
-                   [&](const auto rho, const auto e) {
-                     return eos.speed_of_sound(rho, e);
-                   });
-
-    std::transform(
-        std::begin(rho),
-        std::end(rho),
-        std::begin(e),
-        std::begin(T),
-        [&](const auto rho, const auto e) { return eos.temperature(rho, e); });
-
-    print_array("input rho     ", rho, std::cout);
-    print_array("input e       ", e, std::cout);
-    print_array("output p      ", p, std::cout);
-    print_array("check e_back  ", e_back, std::cout);
-    print_array("check c       ", c, std::cout);
-    print_array("check T       ", T, std::cout);
-  }
+  print_array("input rho     ", rho_array);
+  print_array("input e       ", e_array);
+  print_array("output p      ", p_array);
+  print_array("check e_back  ", e_back);
+  print_array("check c       ", c);
+  print_array("check T       ", T);
 }
 
 int main(int argc, char *argv[])
@@ -250,12 +204,6 @@ int main(int argc, char *argv[])
 
   /* simple macaw */
 
-  testValues macaw_values;
-  macaw_values.rho_scalar = 1.86;
-  macaw_values.e_scalar = 1.49017421e2;
-  macaw_values.rho_array = {2., 2.5, 3., 3.5, 4.0};
-  macaw_values.e_array = {1.5e2, 1.4e2, 1.3e2, 1.2e2, 1.1e2};
-
   std::cout << "\nSimple Macaw with default parameters" << std::endl;
   SimpleMacaw simple_macaw("");
   {
@@ -272,7 +220,11 @@ int main(int argc, char *argv[])
 
     ParameterAcceptor::initialize(parameters);
   }
-  test(simple_macaw, macaw_values);
+  test(simple_macaw,
+       1.86,
+       1.49017421e2,
+       {{2., 2.5, 3., 3.5, 4.0}},
+       {{1.5e2, 1.4e2, 1.3e2, 1.2e2, 1.1e2}});
 
   /* pressureless */
 
@@ -281,12 +233,6 @@ int main(int argc, char *argv[])
   test(pressureless);
 
   /* Hayes */
-
-  testValues hayes_values;
-  hayes_values.rho_scalar = 2.0;
-  hayes_values.e_scalar = 0.01;
-  hayes_values.rho_array = {2.1, 2.2, 2.3, 2.4, 2.5};
-  hayes_values.e_array = {0.25, 0.3, 0.35, 0.4, 0.45};
 
   std::cout << "\nHayes with default parameters" << std::endl;
   Hayes hayes("");
@@ -304,7 +250,11 @@ int main(int argc, char *argv[])
 
     ParameterAcceptor::initialize(parameters);
   }
-  test(hayes, hayes_values);
+  test(hayes,
+       2.0,
+       0.01,
+       {{2.1, 2.2, 2.3, 2.4, 2.5}},
+       {{0.25, 0.3, 0.35, 0.4, 0.45}});
 
   return 0;
 }

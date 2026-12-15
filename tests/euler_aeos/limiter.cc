@@ -78,80 +78,68 @@ int main(int argc, char *argv[])
     std::cout << "\n\nChecking exceptional cases:" << std::endl;
 
     std::cout << "\nMinimum density violation:" << std::endl;
-    auto U = state_type{{0.8, 1.4, 3.0}};
-    auto P = state_type{{-0.1, 0.1, 0.1}};
-    auto bounds = bounds_type{0.9, 1.1, 2.0, gamma};
-    test(U, P, bounds);
+    test(state_type{{0.8, 1.4, 3.0}},
+         state_type{{-0.1, 0.1, 0.1}},
+         {0.9, 1.1, 2.0, gamma});
 
     std::cout << "\nMinimum density violation (eps):" << std::endl;
-    U = state_type{{0.9 - 1.0e-10, 1.4, 3.0}};
-    P = state_type{{-1.0e-20, 0.1, 0.1}};
-    bounds = bounds_type{0.9, 1.1, 2.0, gamma};
-    test(U, P, bounds);
+    test(state_type{{0.9 - 1.0e-10, 1.4, 3.0}},
+         state_type{{-1.0e-20, 0.1, 0.1}},
+         {0.9, 1.1, 2.0, gamma});
 
     std::cout << "\nMaximum density violation:" << std::endl;
-    U = state_type{{1.2, 1.4, 3.0}};
-    P = state_type{{0.1, 0.1, 0.1}};
-    bounds = bounds_type{0.9, 1.1, 2.0, gamma};
-    test(U, P, bounds);
+    test(state_type{{1.2, 1.4, 3.0}},
+         state_type{{0.1, 0.1, 0.1}},
+         {0.9, 1.1, 2.0, gamma});
 
     std::cout << "\nMaximum density violation (eps):" << std::endl;
-    U = state_type{{1.1 + 1.0e-10, 1.4, 3.0}};
-    P = state_type{{1.0e-20, 0.1, 0.1}};
-    bounds = bounds_type{0.9, 1.1, 2.0, gamma};
-    test(U, P, bounds);
+    test(state_type{{1.1 + 1.0e-10, 1.4, 3.0}},
+         state_type{{1.0e-20, 0.1, 0.1}},
+         {0.9, 1.1, 2.0, gamma});
 
     std::cout << "\nMinimum entropy violation:" << std::endl;
-    U = state_type{{1.0, 1.4, 2.8}};
-    P = state_type{{0.1, 0.1, -0.1}};
-    bounds = bounds_type{0.9, 1.1, 2.0, gamma};
-    test(U, P, bounds);
+    test(state_type{{1.0, 1.4, 2.8}},
+         state_type{{0.1, 0.1, -0.1}},
+         {0.9, 1.1, 2.0, gamma});
 
     std::cout << "\nMinimum entropy violation (eps):" << std::endl;
-    U = state_type{{1.0, 1.4, 2.8}};
-    P = state_type{{0.1, 0.1, -1.0e-20}};
-    bounds = bounds_type{0.9, 1.1, 1.82 + 1.e-10, gamma};
-    test(U, P, bounds);
+    test(state_type{{1.0, 1.4, 2.8}},
+         state_type{{0.1, 0.1, -1.0e-20}},
+         {0.9, 1.1, 1.82 + 1.e-10, gamma});
   }
 
   {
     std::cout << "\n\nChecking individual limiter components:" << std::endl;
 
     std::cout << "\nMinimum density bound" << std::endl;
-    auto U = state_type{{1.0, 1.4, 3.0}};
-    auto P = state_type{{-0.2, 0.1, 0.1}};
-    auto bounds = bounds_type{0.9, 1.1, 2.0, gamma};
-    test(U, P, bounds);
+    test(state_type{{1.0, 1.4, 3.0}},
+         state_type{{-0.2, 0.1, 0.1}},
+         {0.9, 1.1, 2.0, gamma});
 
     std::cout << "\nMinimum density bound (eps):" << std::endl;
-    U = state_type{{0.9 + 1.0e-10, 1.4, 3.0}};
-    P = state_type{{-5.0e-10, 0.1, 0.1}};
-    bounds = bounds_type{0.9, 1.1, 2.0, gamma};
-    test(U, P, bounds);
+    test(state_type{{0.9 + 1.0e-10, 1.4, 3.0}},
+         state_type{{-5.0e-10, 0.1, 0.1}},
+         {0.9, 1.1, 2.0, gamma});
 
     std::cout << "\nMaximum density bound" << std::endl;
-    U = state_type{{1.0, 1.4, 3.0}};
-    P = state_type{{0.2, 0.1, 0.1}};
-    bounds = bounds_type{0.9, 1.1, 1.0, gamma};
-    test(U, P, bounds);
+    test(state_type{{1.0, 1.4, 3.0}},
+         state_type{{0.2, 0.1, 0.1}},
+         {0.9, 1.1, 1.0, gamma});
 
     std::cout << "\nMaximum density bound (eps):" << std::endl;
-    U = state_type{{1.1 - 1.0e-10, 1.4, 3.0}};
-    P = state_type{{5.0e-10, 0.1, 0.1}};
-    bounds = bounds_type{0.9, 1.1, 1.0, gamma};
-    test(U, P, bounds);
+    test(state_type{{1.1 - 1.0e-10, 1.4, 3.0}},
+         state_type{{5.0e-10, 0.1, 0.1}},
+         {0.9, 1.1, 1.0, gamma});
 
     std::cout << "\nMinimum entropy bound" << std::endl;
-    U = state_type{{1.0, 1.4, 2.8}};
-    P = state_type{{0.1, 0.1, -0.3}};
-    bounds = bounds_type{0.9, 1.1, 1.8, gamma};
-    test(U, P, bounds);
+    test(state_type{{1.0, 1.4, 2.8}},
+         state_type{{0.1, 0.1, -0.3}},
+         {0.9, 1.1, 1.8, gamma});
 
     std::cout << "\nMinimum entropy bound (eps):" << std::endl;
-    U = state_type{{1.0, 1.4, 2.8}};
-    P = state_type{{0.1, 0.1, -4.0e-10}};
-    bounds = bounds_type{0.9, 1.1, 1.82 - 1.e-10, gamma};
-    test(U, P, bounds);
+    test(state_type{{1.0, 1.4, 2.8}},
+         state_type{{0.1, 0.1, -4.0e-10}},
+         {0.9, 1.1, 1.82 - 1.e-10, gamma});
   }
 
   {
@@ -162,40 +150,34 @@ int main(int argc, char *argv[])
     std::cout << "Covolume b = 1.0e-1" << std::endl;
 
     std::cout << "\nMinimum density bound" << std::endl;
-    auto U = state_type{{1.0, 1.4, 3.0}};
-    auto P = state_type{{-0.2, 0.1, 0.1}};
-    auto bounds = bounds_type{0.9, 1.1, 2.0, gamma};
-    test(U, P, bounds);
+    test(state_type{{1.0, 1.4, 3.0}},
+         state_type{{-0.2, 0.1, 0.1}},
+         {0.9, 1.1, 2.0, gamma});
 
     std::cout << "\nMinimum density bound (eps):" << std::endl;
-    U = state_type{{0.9 + 1.0e-10, 1.4, 3.0}};
-    P = state_type{{-5.0e-10, 0.1, 0.1}};
-    bounds = bounds_type{0.9, 1.1, 2.0, gamma};
-    test(U, P, bounds);
+    test(state_type{{0.9 + 1.0e-10, 1.4, 3.0}},
+         state_type{{-5.0e-10, 0.1, 0.1}},
+         {0.9, 1.1, 2.0, gamma});
 
     std::cout << "\nMaximum density bound" << std::endl;
-    U = state_type{{1.0, 1.4, 3.0}};
-    P = state_type{{0.2, 0.1, 0.1}};
-    bounds = bounds_type{0.9, 1.1, 1.0, gamma};
-    test(U, P, bounds);
+    test(state_type{{1.0, 1.4, 3.0}},
+         state_type{{0.2, 0.1, 0.1}},
+         {0.9, 1.1, 1.0, gamma});
 
     std::cout << "\nMaximum density bound (eps):" << std::endl;
-    U = state_type{{1.1 - 1.0e-10, 1.4, 3.0}};
-    P = state_type{{5.0e-10, 0.1, 0.1}};
-    bounds = bounds_type{0.9, 1.1, 1.0, gamma};
-    test(U, P, bounds);
+    test(state_type{{1.1 - 1.0e-10, 1.4, 3.0}},
+         state_type{{5.0e-10, 0.1, 0.1}},
+         {0.9, 1.1, 1.0, gamma});
 
     std::cout << "\nMinimum entropy bound" << std::endl;
-    U = state_type{{1.0, 1.4, 2.8}};
-    P = state_type{{0.1, 0.1, -0.3}};
-    bounds = bounds_type{0.9, 1.1, 1.7, gamma};
-    test(U, P, bounds);
+    test(state_type{{1.0, 1.4, 2.8}},
+         state_type{{0.1, 0.1, -0.3}},
+         {0.9, 1.1, 1.7, gamma});
 
     std::cout << "\nMinimum entropy bound (eps):" << std::endl;
-    U = state_type{{1.0, 1.4, 2.8}};
-    P = state_type{{0.1, 0.1, -4.0e-10}};
-    bounds = bounds_type{0.9, 1.1, 1.7448913582358123 - 1.e-10, gamma};
-    test(U, P, bounds);
+    test(state_type{{1.0, 1.4, 2.8}},
+         state_type{{0.1, 0.1, -4.0e-10}},
+         {0.9, 1.1, 1.7448913582358123 - 1.e-10, gamma});
   }
 
   {
@@ -208,18 +190,16 @@ int main(int argc, char *argv[])
     std::cout << "\nMaximum density bound:" << std::endl;
     double rho_max = 1 / b - 1.0e-6;
     double rho_limit = (gamma + 1) * rho_max / (gamma - 1 + 2 * b * rho_max);
-    auto U = state_type{{4.5, 1.4, 100000.0}};
-    auto P = state_type{{1.0, 0.1, 0.1}};
-    auto bounds = bounds_type{0.9, rho_limit, 1.6, gamma};
-    test(U, P, bounds);
+    test(state_type{{4.5, 1.4, 100000.0}},
+         state_type{{1.0, 0.1, 0.1}},
+         {0.9, rho_limit, 1.6, gamma});
 
     rho_max = 1 / b - 1.0e-3;
     rho_limit = (gamma + 1) * rho_max / (gamma - 1 + 2 * b * rho_max);
     std::cout << "\nMaximum density and entropy bounds:" << std::endl;
-    U = state_type{{4.5, 1.4, 500.0}};
-    P = state_type{{1.0, 0.1, 0.1}};
-    bounds = bounds_type{0.9, rho_limit, 1.6, gamma};
-    test(U, P, bounds);
+    test(state_type{{4.5, 1.4, 500.0}},
+         state_type{{1.0, 0.1, 0.1}},
+         {0.9, rho_limit, 1.6, gamma});
   }
 
   return 0;
