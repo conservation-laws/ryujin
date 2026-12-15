@@ -62,18 +62,6 @@ public:
 
 using ShapeLibrary = Library<Shape, const std::string &>;
 
-/* The header of the instance: */
-
-namespace ryujin
-{
-  template <>
-  auto ShapeLibrary::defaults() -> std::vector<Creator>;
-
-  extern template class Library<Shape, const std::string &>;
-} // namespace ryujin
-
-/* The translation unit that instantiates it: */
-
 namespace ryujin
 {
   template <>
@@ -87,12 +75,7 @@ namespace ryujin
 
 /* A client that registers an entry during static initialization: */
 
-struct RegisterTriangle {
-  RegisterTriangle()
-  {
-    ShapeLibrary::add<Triangle>();
-  }
-} register_triangle;
+const bool register_triangle = (ShapeLibrary::add<Triangle>(), true);
 
 void print_names()
 {

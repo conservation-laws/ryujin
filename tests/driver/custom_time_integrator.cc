@@ -3,20 +3,20 @@
 // Copyright (C) 2026 by the ryujin authors
 //
 
+#include "isentropic_vortex.h"
+
 #include <ryujin/base/mpi_ensemble.h>
 #include <ryujin/discretization/time_integrator.h>
 #include <ryujin/driver/environment.h>
 #include <ryujin/driver/scheduler.h>
 #include <ryujin/driver/simulation.h>
 #include <ryujin/euler/hyperbolic_description.h>
-#include <ryujin/interface/simulation.h>
 #include <ryujin/interface/time_integrator.h>
 #include <ryujin/stub/parabolic_module.h>
 
 #include <deal.II/base/mpi.h>
 #include <deal.II/base/parameter_acceptor.h>
 
-#include <fstream>
 #include <iomanip>
 #include <iostream>
 #include <sstream>
@@ -98,30 +98,7 @@ std::pair<double, double> run(const std::string &name)
              << "  set final time = 0.1\n"
              << "  set align time steps = false\n"
              << "end\n"
-             << "subsection B - Equation\n"
-             << "  set gamma = 1.4\n"
-             << "end\n"
-             << "subsection C - Discretization\n"
-             << "  set geometry        = rectangular domain\n"
-             << "  set mesh refinement = 3\n"
-             << "  subsection rectangular domain\n"
-             << "    set boundary condition bottom = dirichlet\n"
-             << "    set boundary condition left   = dirichlet\n"
-             << "    set boundary condition right  = dirichlet\n"
-             << "    set boundary condition top    = dirichlet\n"
-             << "    set position bottom left      = -5, -5\n"
-             << "    set position top right        =  5,  5\n"
-             << "  end\n"
-             << "end\n"
-             << "subsection E - InitialValues\n"
-             << "  set configuration = isentropic vortex\n"
-             << "  set direction     =  1,  1\n"
-             << "  set position      = -1, -1\n"
-             << "  subsection isentropic vortex\n"
-             << "    set advection velocity = 1\n"
-             << "    set beta               = 5\n"
-             << "  end\n"
-             << "end\n";
+             << isentropic_vortex_parameters;
 
   /* The parameters of the TimeIntegrator of ryujin: */
   if constexpr (std::is_same_v<TI<dim, Number>, TimeIntegrator<dim, Number>>)

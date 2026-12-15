@@ -16,7 +16,6 @@
  */
 
 
-/* A "POD style" payload: */
 struct Payload {
   double value;
   unsigned int index;
@@ -83,12 +82,6 @@ int main(int argc, char *argv[])
 {
   dealii::Utilities::MPI::MPI_InitFinalize mpi_initialization(argc, argv);
 
-  /*
-   * An object constructed with the array mode constructor holds a zero
-   * sized array: the storage is allocated (and resident) on the host
-   * memory space.
-   */
-
   ryujin::Mirrored<Payload *> mirrored("test payload array");
 
   std::cout << "After construction:" << std::endl;
@@ -117,11 +110,6 @@ int main(int argc, char *argv[])
   mirrored.move_to_memory_space<HostSpace>();
   print_status(mirrored);
 
-  /*
-   * A reinit() with a new size and an implicit transfer policy. Requesting
-   * a read only view on the default memory space copies the payload over.
-   */
-
   std::cout << "\nAfter reinit(2) with implicit transfers:" << std::endl;
   mirrored.reinit(2, ryujin::TransferPolicy::implicit_transfers);
   print_status(mirrored);
@@ -137,20 +125,11 @@ int main(int argc, char *argv[])
   print_on_default_space(mirrored);
   print_status(mirrored);
 
-  /* The zero length edge case: */
-
   std::cout << "\nAfter reinit(0):" << std::endl;
   mirrored.reinit(0);
   print_status(mirrored);
   mirrored.copy_to_memory_space<DefaultSpace>();
   print_status(mirrored);
-
-  /*
-   * A second object that is initialized on the default memory space (with
-   * the defaulted last constructor argument) and that pins it with the
-   * TransferPolicy::implicit_transfers_default_resident policy. The payload
-   * is populated with a computation kernel.
-   */
 
   std::cout << "\nA second object initialized on the DefaultSpace:"
             << std::endl;
@@ -180,15 +159,10 @@ int main(int argc, char *argv[])
         2);
   }
 
-  /* A read only view on the host memory space copies the payload back: */
-
   print_on_host_space(mirrored_2);
   print_status(mirrored_2);
 
-  /*
-   * A reinit() of an object whose current transfer policy pins a memory
-   * space: the policy is dropped for the duration of the reinit.
-   */
+  /* reinit() of an object whose current transfer policy pins a space: */
 
   std::cout << "\nAfter reinit(1) of the second object:" << std::endl;
   mirrored_2.reinit(1, ryujin::TransferPolicy::implicit_transfers);

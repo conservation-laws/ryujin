@@ -5,7 +5,6 @@
 
 #include "skeleton.h"
 
-#include <ryujin/base/convenience_macros.h>
 #include <ryujin/concept/hyperbolic_description.h>
 #include <ryujin/concept/parabolic_description.h>
 #include <ryujin/driver/simulation.h>
@@ -20,115 +19,72 @@
 #include <deal.II/base/mpi.h>
 #include <deal.II/base/parameter_acceptor.h>
 
-#include <concepts>
 #include <iostream>
 #include <sstream>
 #include <string>
-#include <type_traits>
 
 //
-// Test the layout of an additive split of two hyperbolic systems:
-//
-//  - A SplitSystem derives from the main hyperbolic system (and thus
-//    forwards its view, names, and parameters) and owns the subordinate
-//    hyperbolic system. Both are constructed with the same subsection.
-//
-//  - The first (main) and the second (subordinate) hyperbolic description
-//    each name their own compute kernels but share the InitialValues of
-//    the SplitSystem.
-//
-//  - The description that the Simulation uses names the SplitSystem,
-//    the shared InitialValues, the limiter of the main system (for the
-//    SolutionTransfer), and an AdditiveModule, but no compute kernels.
-//
-// SplitSystem and AdditiveModule are skeletons: the test checks that the
-// layout satisfies all concepts and that a Simulation can be constructed
-// and initialized.
+// Test the layout of an additive split of two hyperbolic systems: the
+// SplitSystem derives from the main system and owns the subordinate one,
+// both read the same subsection. FirstDescription and SecondDescription
+// name the compute kernels and share the InitialValues of the SplitSystem.
+// The Description of the Simulation names the SplitSystem and the
+// AdditiveModule, but no compute kernels. Check that the layout satisfies
+// all concepts and that a Simulation can be constructed and initialized.
 //
 
 using namespace ryujin;
 
+using Subordinate = Skeleton::HyperbolicSystem<3>;
 
-template <typename S1, typename S2, int dim>
-constexpr bool same_layout =
-    std::is_same_v<typename S1::template View<dim, NUMBER>::state_type,
-                   typename S2::template View<dim, NUMBER>::state_type> &&
-    std::is_same_v<
-        typename S1::template View<dim, NUMBER>::initial_precomputed_type,
-        typename S2::template View<dim, NUMBER>::initial_precomputed_type>;
-
-
-/*
- * A main hyperbolic system together with a subordinate hyperbolic system
- * operating on the same state layout.
- */
-template <typename Main, typename S>
-class SplitSystem : public Main
-{
-public:
-  using Subordinate = S;
-
-  static_assert(same_layout<Main, Subordinate, 1> &&
-                    same_layout<Main, Subordinate, 2> &&
-                    same_layout<Main, Subordinate, 3>,
-                "The main and the subordinate hyperbolic system must have "
-                "the same state type and initial precomputed type.");
-
+struct SplitSystem : Skeleton::HyperbolicSystem<2> {
   SplitSystem(const std::string &subsection = "/HyperbolicSystem")
-      : Main(subsection)
-      , subordinate_(subsection)
+      : Skeleton::HyperbolicSystem<2>(subsection)
+      , subordinate(subsection)
   {
   }
 
-  ACCESSOR_READ_ONLY(subordinate)
-
-private:
-  Subordinate subordinate_;
+  Subordinate subordinate;
 };
 
 
-/*
- * An additive split of a first (main) and a second (subordinate)
- * hyperbolic module.
- */
-template <typename HD1, typename HD2, int dim, typename Number>
-  requires std::same_as<typename HD1::HyperbolicSystem::Subordinate,
-                        typename HD2::HyperbolicSystem>
+using FirstDescription = Skeleton::HyperbolicDescription<SplitSystem>;
+
+struct SecondDescription : Skeleton::HyperbolicDescription<Subordinate> {
+  template <int dim, typename Number>
+  using InitialValues = FirstDescription::InitialValues<dim, Number>;
+};
+
+
+/* A skeleton of an additive split of a first and a second module. */
+template <int dim, typename Number>
 class AdditiveModule final : public Interface::HyperbolicModule<dim, Number>
 {
+  using Base = Interface::HyperbolicModule<dim, Number>;
+  using State = StateVector<Number>;
+
 public:
-  using HyperbolicSystem = typename HD1::HyperbolicSystem;
+  using FirstModule = HyperbolicModule<FirstDescription, dim, Number>;
+  using SecondModule = HyperbolicModule<SecondDescription, dim, Number>;
 
-  using InitialValues = typename HD1::template InitialValues<dim, Number>;
-
-  using FirstModule = HyperbolicModule<HD1, dim, Number>;
-
-  using SecondModule = HyperbolicModule<HD2, dim, Number>;
-
-  using StageVectors =
-      typename Interface::HyperbolicModule<dim, Number>::StageVectors;
-
-  using StageWeights =
-      typename Interface::HyperbolicModule<dim, Number>::StageWeights;
-
-  AdditiveModule(const MPIEnsemble &mpi_ensemble,
-                 const Interface::OfflineData<dim, Number> &offline_data,
-                 const HyperbolicSystem &hyperbolic_system,
-                 const InitialValues &initial_values,
-                 const std::string &subsection = "/HyperbolicModule")
-      : Interface::HyperbolicModule<dim, Number>(
-            FirstModule::problem_dimension,
-            FirstModule::n_precomputed_values,
-            /*have_implicit_flux*/ false,
-            subsection)
+  AdditiveModule(
+      const MPIEnsemble &mpi_ensemble,
+      const Interface::OfflineData<dim, Number> &offline_data,
+      const SplitSystem &system,
+      const FirstDescription::InitialValues<dim, Number> &initial_values,
+      const std::string &subsection)
+      : Base(FirstModule::problem_dimension,
+             FirstModule::n_precomputed_values,
+             /*have_implicit_flux*/ false,
+             subsection)
       , first_(mpi_ensemble,
                offline_data,
-               hyperbolic_system,
+               system,
                initial_values,
                subsection + "/first stage")
       , second_(mpi_ensemble,
                 offline_data,
-                hyperbolic_system.subordinate(),
+                system.subordinate,
                 initial_values,
                 subsection + "/second stage")
   {
@@ -140,44 +96,39 @@ public:
     second_.prepare();
   }
 
-  void reinit_state_vector(StateVector<Number> &state_vector) const override
+  void reinit_state_vector(State &state_vector) const override
   {
     first_.reinit_state_vector(state_vector);
   }
 
-  void prepare_state_vector(StateVector<Number> &state_vector,
-                            Number t) const override
+  void prepare_state_vector(State &state_vector, Number t) const override
   {
     first_.prepare_state_vector(state_vector, t);
   }
 
-  void fill_precomputed_values(StateVector<Number> &state_vector) const override
+  void fill_precomputed_values(State &state_vector) const override
   {
     first_.fill_precomputed_values(state_vector);
   }
 
-  Number forward_euler_step(const StateVector<Number> & /*old_state_vector*/,
-                            StageVectors /*stage_state_vectors*/,
-                            StageWeights /*stage_weights*/,
-                            StateVector<Number> & /*new_state_vector*/,
-                            Number /*t*/,
-                            Number /*tau*/,
-                            Number /*tau_max*/) const override
+  Number forward_euler_step(const State &,
+                            typename Base::StageVectors,
+                            typename Base::StageWeights,
+                            State &,
+                            Number,
+                            Number,
+                            Number) const override
   {
     AssertThrow(false, dealii::ExcNotImplemented());
     return Number(0.);
   }
 
-  void print_solver_statistics(std::ostream & /*output*/) const override {}
+  void print_solver_statistics(std::ostream &) const override {}
 
   const MultiComponentVector<Number> &initial_precomputed() const
   {
     return first_.initial_precomputed();
   }
-
-  ACCESSOR_READ_ONLY(first)
-
-  ACCESSOR_READ_ONLY(second)
 
 private:
   FirstModule first_;
@@ -185,48 +136,8 @@ private:
 };
 
 
-using MainSystem = Skeleton::HyperbolicSystem<2>;
-using SubordinateSystem = Skeleton::HyperbolicSystem<3>;
-
-
-struct FirstDescription {
-  using HyperbolicSystem = SplitSystem<MainSystem, SubordinateSystem>;
-
-  template <int dim, typename Number>
-  using InitialValues = ryujin::InitialValues<HyperbolicSystem, dim, Number>;
-
-  template <typename ScalarNumber = double>
-  using Indicator = Skeleton::Indicator<HyperbolicSystem, ScalarNumber>;
-
-  template <typename ScalarNumber = double>
-  using Limiter = Skeleton::Limiter<HyperbolicSystem, ScalarNumber>;
-
-  template <typename ScalarNumber = double>
-  using WaveSpeedEstimator =
-      Skeleton::WaveSpeedEstimator<HyperbolicSystem, ScalarNumber>;
-};
-
-
-struct SecondDescription {
-  using HyperbolicSystem = SubordinateSystem;
-
-  template <int dim, typename Number>
-  using InitialValues = FirstDescription::InitialValues<dim, Number>;
-
-  template <typename ScalarNumber = double>
-  using Indicator = Skeleton::Indicator<HyperbolicSystem, ScalarNumber>;
-
-  template <typename ScalarNumber = double>
-  using Limiter = Skeleton::Limiter<HyperbolicSystem, ScalarNumber>;
-
-  template <typename ScalarNumber = double>
-  using WaveSpeedEstimator =
-      Skeleton::WaveSpeedEstimator<HyperbolicSystem, ScalarNumber>;
-};
-
-
 struct Description {
-  using HyperbolicSystem = FirstDescription::HyperbolicSystem;
+  using HyperbolicSystem = SplitSystem;
 
   template <int dim, typename Number>
   using InitialValues = FirstDescription::InitialValues<dim, Number>;
@@ -235,41 +146,38 @@ struct Description {
   using Limiter = FirstDescription::Limiter<ScalarNumber>;
 
   template <int dim, typename Number>
-  using HyperbolicModule =
-      AdditiveModule<FirstDescription, SecondDescription, dim, Number>;
+  using HyperbolicModule = AdditiveModule<dim, Number>;
 };
 
-
-using HyperbolicSystem = Description::HyperbolicSystem;
 
 namespace ryujin
 {
   template <>
-  auto InitialStateLibrary<HyperbolicSystem, 1, NUMBER>::defaults()
+  auto InitialStateLibrary<SplitSystem, 1, NUMBER>::defaults()
       -> std::vector<Creator>
   {
-    return Skeleton::initial_states<HyperbolicSystem, 1, NUMBER>();
+    return Skeleton::initial_states<SplitSystem, 1, NUMBER>();
   }
 
   template <>
-  auto InitialStateLibrary<HyperbolicSystem, 2, NUMBER>::defaults()
+  auto InitialStateLibrary<SplitSystem, 2, NUMBER>::defaults()
       -> std::vector<Creator>
   {
-    return Skeleton::initial_states<HyperbolicSystem, 2, NUMBER>();
+    return Skeleton::initial_states<SplitSystem, 2, NUMBER>();
   }
 
   template <>
-  auto InitialStateLibrary<HyperbolicSystem, 3, NUMBER>::defaults()
+  auto InitialStateLibrary<SplitSystem, 3, NUMBER>::defaults()
       -> std::vector<Creator>
   {
-    return Skeleton::initial_states<HyperbolicSystem, 3, NUMBER>();
+    return Skeleton::initial_states<SplitSystem, 3, NUMBER>();
   }
 
   /* instantiations */
 
-  template class InitialValues<HyperbolicSystem, 1, NUMBER>;
-  template class InitialValues<HyperbolicSystem, 2, NUMBER>;
-  template class InitialValues<HyperbolicSystem, 3, NUMBER>;
+  template class InitialValues<SplitSystem, 1, NUMBER>;
+  template class InitialValues<SplitSystem, 2, NUMBER>;
+  template class InitialValues<SplitSystem, 3, NUMBER>;
 
   template class HyperbolicModule<FirstDescription, 1, NUMBER>;
   template class HyperbolicModule<FirstDescription, 2, NUMBER>;
@@ -328,7 +236,7 @@ void test()
     dealii::ParameterAcceptor::initialize(parameters);
 
     const auto &system = simulation.hyperbolic_system();
-    const auto &split_system = dynamic_cast<const HyperbolicSystem &>(system);
+    const auto &split_system = dynamic_cast<const SplitSystem &>(system);
     const auto &module = simulation.hyperbolic_module();
 
     using Module = Description::HyperbolicModule<dim, NUMBER>;
@@ -339,7 +247,7 @@ void test()
     std::cout << "    main parameter:              " << split_system.parameter()
               << std::endl;
     std::cout << "    subordinate parameter:       "
-              << split_system.subordinate().parameter() << std::endl;
+              << split_system.subordinate.parameter() << std::endl;
     std::cout << "    number of state names:       "
               << system.state_names(dim).size() << std::endl;
     std::cout << "    module precomputed values:   "
