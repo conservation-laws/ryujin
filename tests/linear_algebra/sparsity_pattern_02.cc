@@ -7,40 +7,29 @@
 #include <ryujin/linear_algebra/sparse_matrix.h>
 #include <ryujin/linear_algebra/sparsity_pattern.h>
 
+/*
+ * Test the memory space residency of SparsityPattern: it is resident on
+ * both memory spaces after reinit(), and a SparseMatrixView requires the
+ * pattern to be resident on its memory space.
+ */
+
 int main(int argc, char *argv[])
 {
-  //
-  // Test the memory space residency of SparsityPattern: after reinit()
-  // the pattern is resident on both memory spaces; creating a
-  // SparseMatrixView for a memory space requires the pattern to be
-  // resident there.
-  //
-
   dealii::Utilities::MPI::MPI_InitFinalize mpi_initialization(argc, argv);
 
-  using VA = dealii::VectorizedArray<double>;
-  constexpr auto simd_width = VA::size();
+  constexpr auto simd_width = dealii::VectorizedArray<double>::size();
 
   /* Create sparsity pattern: */
 
   ryujin::DynamicSparsityPattern dsp;
   dsp.reinit(dealii::complete_index_set(3));
-  dsp.add(0, 0);
-  dsp.add(0, 1);
-  dsp.add(0, 2);
-  dsp.add(1, 0);
-  dsp.add(1, 1);
-  dsp.add(1, 2);
-  dsp.add(2, 0);
-  dsp.add(2, 1);
-  dsp.add(2, 2);
+  for (unsigned int i = 0; i < 3; ++i)
+    for (unsigned int j = 0; j < 3; ++j)
+      dsp.add(i, j);
   dsp.compress();
 
-  dealii::IndexSet locally_owned(3);
-  locally_owned.add_range(0, 3);
-  dealii::IndexSet locally_relevant(3);
-  auto partitioner = std::make_shared<dealii::Utilities::MPI::Partitioner>(
-      locally_owned, locally_relevant, MPI_COMM_SELF);
+  const auto partitioner =
+      std::make_shared<dealii::Utilities::MPI::Partitioner>(3);
 
   ryujin::SparsityPattern<simd_width> sparsity_pattern(0, dsp, partitioner);
 
@@ -79,10 +68,7 @@ int main(int argc, char *argv[])
     host_view.write_entry(2000.0, 2, 2);
   }
 
-  /*
-   * Creating a device view of the sparse matrix requires a device
-   * resident sparsity pattern - copy the pattern back over:
-   */
+  /* A device view of the matrix requires a device resident pattern: */
 
   std::cout << "After copy to DefaultSpace:" << std::endl;
   sparsity_pattern.copy_to_memory_space<DefaultSpace>();
