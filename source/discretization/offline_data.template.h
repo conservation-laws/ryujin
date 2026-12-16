@@ -95,6 +95,8 @@ namespace ryujin
 
     this->have_discontinuous_ansatz_ =
         discretization_->have_discontinuous_ansatz();
+    this->have_face_coupling_ = discretization_->have_face_coupling();
+    this->have_broken_ansatz_ = discretization_->have_broken_ansatz();
 
     /* The sparsity pattern in global numbering: */
     DynamicSparsityPattern dynamic_sparsity_pattern;
@@ -370,11 +372,11 @@ namespace ryujin
     dynamic_sparsity_pattern.reinit(
         DoFTools::extract_locally_relevant_dofs(dof_handler));
 
-    if (discretization_->have_discontinuous_ansatz()) {
+    if (this->have_face_coupling_) {
       /*
-       * Create dG sparsity pattern. A cell only adds to the rows of its own
-       * degrees of freedom, so cells are independent. We also add the rows
-       * of ghost cells:
+       * Create dG sparsity pattern with face couplings. A cell only adds
+       * to the rows of its own degrees of freedom, so cells are
+       * independent. We also add the rows of ghost cells:
        */
       Assert(affine_constraints.n_constraints() == 0,
              dealii::ExcMessage("I don't think constraints make sense for dG"));
@@ -389,8 +391,9 @@ namespace ryujin
 
     } else {
       /*
-       * Create cG sparsity pattern. Cells of the same color write to
-       * different rows:
+       * Create the sparsity pattern of cell-local couplings: the cG
+       * sparsity pattern, or the pattern of a broken ansatz. Cells of the
+       * same color write to different rows:
        */
       WorkStream::for_each(colored_cell_chunks_, [&](const auto &cell) {
         DoFTools::add_cell_couplings(
@@ -785,7 +788,7 @@ namespace ryujin
     constexpr auto policy = TransferPolicy::implicit_transfers;
 
     this->mass_matrix_->reinit(*this->sparsity_pattern_, policy);
-    if (discretization_->have_discontinuous_ansatz())
+    if (this->have_face_coupling_)
       this->mass_matrix_inverse_->reinit(*this->sparsity_pattern_, policy);
 
     this->lumped_mass_matrix_->reinit_with_scalar_partitioner(
@@ -795,7 +798,7 @@ namespace ryujin
 
     this->betaij_matrix_->reinit(*this->sparsity_pattern_, policy);
     this->cij_matrix_->reinit(*this->sparsity_pattern_, policy);
-    if (discretization_->have_discontinuous_ansatz())
+    if (this->have_face_coupling_)
       this->incidence_matrix_->reinit(*this->sparsity_pattern_, policy);
   }
 
@@ -811,7 +814,7 @@ namespace ryujin
     this->mass_matrix_->zero_out();
     this->betaij_matrix_->zero_out();
     this->cij_matrix_->zero_out();
-    if (discretization_->have_discontinuous_ansatz()) {
+    if (this->have_face_coupling_) {
       this->mass_matrix_inverse_->zero_out();
       this->incidence_matrix_->zero_out();
     }
@@ -845,7 +848,7 @@ namespace ryujin
       cell_betaij_matrix.reinit(dofs_per_cell, dofs_per_cell);
       for (auto &matrix : cell_cij_matrix)
         matrix.reinit(dofs_per_cell, dofs_per_cell);
-      if (discretization_->have_discontinuous_ansatz()) {
+      if (this->have_face_coupling_) {
         cell_mass_matrix_inverse.reinit(dofs_per_cell, dofs_per_cell);
       }
 
@@ -861,7 +864,7 @@ namespace ryujin
       cell_betaij_matrix = 0.;
       for (auto &matrix : cell_cij_matrix)
         matrix = 0.;
-      if (discretization_->have_discontinuous_ansatz()) {
+      if (this->have_face_coupling_) {
         cell_mass_matrix_inverse = 0.;
       }
       cell_measure = 0.;
@@ -895,11 +898,11 @@ namespace ryujin
       cell_measures[cell->active_cell_index()] = cell_measure;
 
       /*
-       * For a discontinuous finite element ansatz we need to assemble
-       * additional face contributions:
+       * For a discontinuous finite element ansatz with face coupling we
+       * need to assemble additional face contributions:
        */
 
-      if (!discretization_->have_discontinuous_ansatz())
+      if (!this->have_face_coupling_)
         return;
 
       for (const auto f_index : cell->face_indices()) {
@@ -1011,7 +1014,7 @@ namespace ryujin
        * Compute block inverse of mass matrix:
        */
 
-      if (discretization_->have_discontinuous_ansatz()) {
+      if (this->have_face_coupling_) {
         // FIXME: rewrite with CellwiseInverseMassMatrix
         if (!cell_mass_matrix_inverse.empty())
           cell_mass_matrix_inverse.invert(cell_mass_matrix);
@@ -1025,7 +1028,7 @@ namespace ryujin
     const auto cij_matrix_view = this->cij_matrix_->view();
     const auto betaij_matrix_view = this->betaij_matrix_->view();
     decltype(this->mass_matrix_inverse_->view()) mass_matrix_inverse_view;
-    if (discretization_->have_discontinuous_ansatz())
+    if (this->have_face_coupling_)
       mass_matrix_inverse_view = this->mass_matrix_inverse_->view();
 
     const auto copy_local_to_global = [&](const auto &copy) {
@@ -1072,7 +1075,7 @@ namespace ryujin
                                  partitioner,
                                  betaij_matrix_view);
 
-      if (discretization_->have_discontinuous_ansatz())
+      if (this->have_face_coupling_)
         distribute_local_to_global(cell_mass_matrix_inverse,
                                    dof_indices,
                                    affine_constraints,
@@ -1104,7 +1107,7 @@ namespace ryujin
     this->cij_matrix_->view().update_ghost_rows();
     this->betaij_matrix_->view().compress(VectorOperation::add);
     this->betaij_matrix_->view().update_ghost_rows();
-    if (discretization_->have_discontinuous_ansatz()) {
+    if (this->have_face_coupling_) {
       this->mass_matrix_inverse_->view().compress(VectorOperation::add);
       this->mass_matrix_inverse_->view().update_ghost_rows();
     }
@@ -1163,7 +1166,7 @@ namespace ryujin
      * Assemble incidence matrix:
      */
 
-    if (discretization_->have_discontinuous_ansatz()) {
+    if (this->have_face_coupling_) {
       const auto lumped_mass_matrix_view =
           this->lumped_mass_matrix_->template view<1>();
 
@@ -1373,7 +1376,7 @@ namespace ryujin
         Assert(j < this->n_locally_relevant_, dealii::ExcInternalError());
 
         const auto m_ij = mass_matrix_view.read_entry(i, col_idx);
-        if (discretization_->have_discontinuous_ansatz()) {
+        if (this->have_face_coupling_) {
           // Interfacial coupling terms are present in the stencil but zero
           // in the mass matrix
           Assert(std::abs(m_ij) > -1.e-12, dealii::ExcInternalError());
@@ -2039,6 +2042,15 @@ namespace ryujin
         } /* j */
       } /* f */
     } /* cell */
+
+    /*
+     * Coupling boundary pairs are the pairs with c_ij != -c_ji. For a
+     * broken ansatz the c_ij are cell local and lack skew symmetry for
+     * every pair, and not only at the boundary of the domain.
+     */
+    if (this->have_broken_ansatz_)
+      for (unsigned int i = 0; i < this->n_locally_relevant_; ++i)
+        locally_relevant_boundary_indices.insert(i);
 
     /*
      * Now, collect all coupling boundary pairs:

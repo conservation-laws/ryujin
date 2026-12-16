@@ -123,6 +123,25 @@ namespace ryujin
       ACCESSOR_READ_ONLY(have_discontinuous_ansatz)
 
       /**
+       * Return true if the degrees of freedom of neighboring cells couple
+       * via face integrals, as is the case for a discontinuous Galerkin
+       * ("dG") ansatz: the stencil contains the degrees of freedom of face
+       * neighbors, the \f$(c_{ij})\f$ matrix contains the face
+       * contributions, and the mass_matrix_inverse() and the
+       * incidence_matrix() are set up.
+       */
+      ACCESSOR_READ_ONLY(have_face_coupling)
+
+      /**
+       * Return true if the selected ansatz is "broken": a discontinuous
+       * ansatz without face coupling. The stencil and all matrices are the
+       * cell-local, unassembled ones of the continuous variant of the
+       * finite element space, and every pair of degrees of freedom of the
+       * stencil is recorded in coupling_boundary_pairs().
+       */
+      ACCESSOR_READ_ONLY(have_broken_ansatz)
+
+      /**
        * An index map that assigns every locally owned degree of freedom of
        * the discontinuous ("dG") variant of the selected finite element
        * space (numbered consecutively within the locally owned range) the
@@ -284,9 +303,10 @@ namespace ryujin
        * An array of CouplingDescription structures describing coupling
        * degrees of freedom i and j where both degrees of freedom are
        * collocated at the boundary (and hence the d_ij matrix has to be
-       * symmetrized). The function returns a reference to a Mirrored
-       * object holding (i, col_idx, j) triples that can be accessed on
-       * both memory spaces with view() and size().
+       * symmetrized). These are the pairs for which the \f$(c_{ij})\f$
+       * matrix is not skew symmetric. The function returns a reference to
+       * a Mirrored object holding (i, col_idx, j) triples that can be
+       * accessed on both memory spaces with view() and size().
        */
       ACCESSOR_READ_ONLY(coupling_boundary_pairs)
 
@@ -304,8 +324,7 @@ namespace ryujin
       /**
        * The inverse mass matrix. (SIMD storage, local numbering)
        *
-       * This matrix is only available for a discontinuous finite Element
-       * ansatz.
+       * This matrix is only available with have_face_coupling().
        */
       ACCESSOR_READ_ONLY(mass_matrix_inverse)
 
@@ -339,8 +358,7 @@ namespace ryujin
        *
        * (SIMD storage, local numbering)
        *
-       * This matrix is only available for a discontinuous finite Element
-       * ansatz.
+       * This matrix is only available with have_face_coupling().
        */
       ACCESSOR_READ_ONLY(incidence_matrix)
 
@@ -392,6 +410,8 @@ namespace ryujin
       }
 
       bool have_discontinuous_ansatz_ = false;
+      bool have_face_coupling_ = false;
+      bool have_broken_ansatz_ = false;
 
       std::vector<dealii::types::global_dof_index> dg_to_cg_index_map_;
       std::vector<dealii::types::global_dof_index> cg_to_dg_index_map_;
