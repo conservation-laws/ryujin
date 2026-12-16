@@ -20,13 +20,10 @@
 //
 // Test the Quantities class: We set up a small rectangular domain with an
 // interior (diagonal) and a boundary (left edge) manifold and select a
-// conserved, two primitive, and a precomputed quantity. A state vector is
-// populated with synthetic data that depends on the position of the
-// degree of freedom and on time. We execute the task at t = 0, ..., 6 and
-// let it write out all files at the timer ticks t = 4 and t = 6 (without
-// clearing statistics in between), and print the resulting point maps,
-// instantaneous values, time averaged central moments, and space averaged time
-// series.
+// conserved, two primitive, and a precomputed quantity. We execute the
+// task at t = 0, ..., 6 with synthetic data, write out at the timer ticks
+// t = 4 and t = 6 (without clearing statistics in between), and print all
+// output files.
 //
 
 using namespace ryujin;
@@ -39,50 +36,6 @@ using Number = NUMBER;
 
 using HyperbolicSystem = typename HyperbolicDescription::HyperbolicSystem;
 using SystemView = typename HyperbolicSystem::template View<dim, Number>;
-
-
-/*
- * Populate the state vector with synthetic data for time step n: all
- * values are functions of the position of the degree of freedom (so that
- * the data is independent of the dof numbering) and are perturbed by a
- * factor f_n = sin(n * pi / 2), i.e., by 0, 1, 0, -1, 0, ...
- */
-void populate(StateVector<Number> &state_vector,
-              const Interface::OfflineData<dim, Number> &offline_data,
-              const std::map<types::global_dof_index, Point<dim>> &positions,
-              const unsigned int n)
-{
-  static constexpr Number factors[4] = {0., 1., 0., -1.};
-  const Number f = factors[n % 4];
-
-  const auto &scalar_partitioner = offline_data.scalar_partitioner();
-  const unsigned int n_owned = offline_data.n_locally_owned();
-
-  auto &[U, Q, U_dynamic, Q_dynamic] = state_vector;
-  const auto U_view = U.view<SystemView::problem_dimension>();
-  const auto precomputed_view = Q.view<SystemView::n_precomputed_values>();
-
-  for (unsigned int i = 0; i < n_owned; ++i) {
-    const auto &position = positions.at(scalar_partitioner->local_to_global(i));
-    const Number x = position[0];
-    const Number y = position[1];
-
-    typename SystemView::state_type U_i;
-    U_i[0] = (1. + x + 2. * y) * (1. + 0.25 * f); /* rho */
-    U_i[1] = 2. * x + 0.5 * f;                    /* m_1 */
-    U_i[2] = y - 0.25;                            /* m_2 */
-    U_i[dim + 1] = 4. + 2. * x + 2. * y + f;      /* E   */
-    U_view.write_tensor(U_i, i);
-
-    typename SystemView::precomputed_type precomputed_i;
-    for (unsigned int d = 0; d < SystemView::n_precomputed_values; ++d)
-      precomputed_i[d] = 100. * (d + 1) + 4. * x + 8. * y + f;
-    precomputed_view.write_tensor(precomputed_i, i);
-  }
-
-  U_view.update_ghost_values();
-  precomputed_view.update_ghost_values();
-}
 
 
 int main(int argc, char *argv[])
@@ -135,8 +88,7 @@ int main(int argc, char *argv[])
    * the selected memory space, thus use an implicit transfer policy:
    */
 
-  auto &state_vector = simulation.state_vector();
-  auto &[U, Q, U_dynamic, Q_dynamic] = state_vector;
+  auto &[U, Q, U_dynamic, Q_dynamic] = simulation.state_vector();
   U.reinit_with_scalar_partitioner(scalar_partitioner,
                                    SystemView::problem_dimension,
                                    TransferPolicy::implicit_transfers);
@@ -149,7 +101,41 @@ int main(int argc, char *argv[])
   quantities.prepare(context);
 
   for (unsigned int n = 0; n <= 6; ++n) {
-    populate(state_vector, offline_data, positions, n);
+    /*
+     * Populate the state vector with synthetic data: all values are
+     * functions of the position of the degree of freedom (and thus
+     * independent of the dof numbering) and are perturbed by a factor
+     * f = sin(n * pi / 2), i.e., by 0, 1, 0, -1, 0, ...
+     */
+
+    static constexpr Number factors[4] = {0., 1., 0., -1.};
+    const Number f = factors[n % 4];
+
+    const auto U_view = U.view<SystemView::problem_dimension>();
+    const auto precomputed_view = Q.view<SystemView::n_precomputed_values>();
+
+    for (unsigned int i = 0; i < offline_data.n_locally_owned(); ++i) {
+      const auto &position =
+          positions.at(scalar_partitioner->local_to_global(i));
+      const Number x = position[0];
+      const Number y = position[1];
+
+      typename SystemView::state_type U_i;
+      U_i[0] = (1. + x + 2. * y) * (1. + 0.25 * f); /* rho */
+      U_i[1] = 2. * x + 0.5 * f;                    /* m_1 */
+      U_i[2] = y - 0.25;                            /* m_2 */
+      U_i[dim + 1] = 4. + 2. * x + 2. * y + f;      /* E   */
+      U_view.write_tensor(U_i, i);
+
+      typename SystemView::precomputed_type precomputed_i;
+      for (unsigned int d = 0; d < SystemView::n_precomputed_values; ++d)
+        precomputed_i[d] = 100. * (d + 1) + 4. * x + 8. * y + f;
+      precomputed_view.write_tensor(precomputed_i, i);
+    }
+
+    U_view.update_ghost_values();
+    precomputed_view.update_ghost_values();
+
     context.t = Number(n);
     context.timer_tick = (n == 4 || n == 6);
     context.timer_cycle = (n == 6) ? 1 : 0;

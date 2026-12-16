@@ -6,37 +6,27 @@
 #include <ryujin/base/loop.h>
 #include <ryujin/linear_algebra/sparse_matrix.h>
 
+/*
+ * Test explicit memory space transfers of SparseMatrix.
+ */
+
 int main(int argc, char *argv[])
 {
-  //
-  // Test memory space transfer:
-  //
-
   dealii::Utilities::MPI::MPI_InitFinalize mpi_initialization(argc, argv);
 
-  using VA = dealii::VectorizedArray<double>;
-  constexpr auto simd_width = VA::size();
+  constexpr auto simd_width = dealii::VectorizedArray<double>::size();
 
   /* Create sparsity pattern: */
 
   ryujin::DynamicSparsityPattern dsp;
   dsp.reinit(dealii::complete_index_set(3));
-  dsp.add(0, 0);
-  dsp.add(0, 1);
-  dsp.add(0, 2);
-  dsp.add(1, 0);
-  dsp.add(1, 1);
-  dsp.add(1, 2);
-  dsp.add(2, 0);
-  dsp.add(2, 1);
-  dsp.add(2, 2);
+  for (unsigned int i = 0; i < 3; ++i)
+    for (unsigned int j = 0; j < 3; ++j)
+      dsp.add(i, j);
   dsp.compress();
 
-  dealii::IndexSet locally_owned(3);
-  locally_owned.add_range(0, 3);
-  dealii::IndexSet locally_relevant(3);
-  auto partitioner = std::make_shared<dealii::Utilities::MPI::Partitioner>(
-      locally_owned, locally_relevant, MPI_COMM_SELF);
+  const auto partitioner =
+      std::make_shared<dealii::Utilities::MPI::Partitioner>(3);
 
   using HostSpace = dealii::MemorySpace::Host;
   using DefaultSpace = dealii::MemorySpace::Default;
@@ -88,7 +78,6 @@ int main(int argc, char *argv[])
       0,
       3);
 
-
   /* Read entries on the host space: */
 
   std::cout << "After move to HostSpace:" << std::endl;
@@ -97,6 +86,6 @@ int main(int argc, char *argv[])
 
   const auto host_view = sparse_matrix.view();
   std::cout << "Entry (0, 0): " << host_view.read_entry(0, 0) << std::endl;
-  std::cout << "Entry (1, 1): " << host_view.read_entry(1, 0) << std::endl;
-  std::cout << "Entry (2, 2): " << host_view.read_entry(2, 0) << std::endl;
+  std::cout << "Entry (1, 0): " << host_view.read_entry(1, 0) << std::endl;
+  std::cout << "Entry (2, 0): " << host_view.read_entry(2, 0) << std::endl;
 }

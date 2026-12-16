@@ -10,33 +10,31 @@
 #include <ryujin/driver/scheduler.h>
 #include <ryujin/driver/simulation.h>
 #include <ryujin/euler/hyperbolic_description.h>
-#include <ryujin/interface/simulation.h>
 #include <ryujin/stub/parabolic_module.h>
 
 #include <deal.II/base/mpi.h>
 #include <deal.II/base/parameter_acceptor.h>
 
-#include <algorithm>
-#include <fstream>
+#include "isentropic_vortex.h"
+
 #include <iomanip>
 #include <iostream>
 #include <sstream>
 #include <string>
 
 //
-// Test a user defined task in a TaskComposition of its own that runs a
-// Simulation: The task runs in the step phase after the Simulation,
-// counts its executions, and stores the count in checkpoints. We run the
-// computation once uninterrupted and once split into a first run that
-// writes a checkpoint and a second run that resumes from it. Both have to
-// report the same number of executions.
+// Test a user defined task scheduled together with a Simulation: The task runs
+// in the step phase after the Simulation, counts its executions, and stores the
+// count in checkpoints. We run the computation once uninterrupted and once
+// split into a first run that writes a checkpoint and a second run that resumes
+// from it. Both have to report the same number of executions.
 //
 
 using namespace ryujin;
 using namespace dealii;
 
-using HyperbolicDescription = Euler::HyperbolicDescription;
-using ParabolicDescription = StubParabolicDescription;
+using HD = Euler::HyperbolicDescription;
+using PD = StubParabolicDescription;
 
 constexpr int dim = 2;
 using Number = NUMBER;
@@ -101,70 +99,18 @@ private:
 
 
 /*
- * A TaskComposition with the Logger, the test task, and checkpointing.
- */
-template <int dim, typename Number>
-struct UserTaskComposition {
-  UserTaskComposition(Interface::Simulation<dim, dim, Number> &simulation)
-      : simulation(simulation)
-      , logger(simulation, "/M - Logger")
-      , checkpointing(simulation, "/N - Checkpointing")
-      , test_task(simulation.mpi_ensemble())
-      , scheduler(simulation.mpi_ensemble().world_communicator(),
-                  {&simulation, &logger},
-                  {&test_task, &checkpointing})
-  {
-  }
-
-  void run()
-  {
-    scheduler.run();
-  }
-
-  Interface::Simulation<dim, dim, Number> &simulation;
-  Logger<dim, dim, Number> logger;
-  Checkpointing<dim, dim, Number> checkpointing;
-  TestTask test_task;
-  Scheduler<Number> scheduler;
-};
-
-
-/*
- * Run the UserTaskComposition with the given time loop and checkpointing
- * parameters.
+ * Run the Simulation, the Logger, the test task, and checkpointing with the
+ * given time loop and checkpointing parameters.
  */
 void run(const std::string &time_loop_parameters,
          const std::string &checkpointing_parameters)
 {
-  std::ostringstream parameters;
+  std::stringstream parameters;
   parameters << "subsection A - Scheduler\n"
              << time_loop_parameters //
              << "  set tasks = test task, checkpointing\n"
              << "end\n"
-             << "subsection B - Equation\n"
-             << "  set gamma = 1.4\n"
-             << "end\n"
-             << "subsection C - Discretization\n"
-             << "  set geometry        = rectangular domain\n"
-             << "  set mesh refinement = 3\n"
-             << "  subsection rectangular domain\n"
-             << "    set boundary condition bottom = dirichlet\n"
-             << "    set boundary condition left   = dirichlet\n"
-             << "    set boundary condition right  = dirichlet\n"
-             << "    set boundary condition top    = dirichlet\n"
-             << "    set position bottom left      = -5, -5\n"
-             << "    set position top right        =  5,  5\n"
-             << "  end\n"
-             << "end\n"
-             << "subsection E - InitialValues\n"
-             << "  set configuration = isentropic vortex\n"
-             << "  set direction     =  1,  1\n"
-             << "  set position      = -1, -1\n"
-             << "  subsection isentropic vortex\n"
-             << "    set advection velocity = 1\n"
-             << "    set beta               = 5\n"
-             << "  end\n"
-             << "end\n"
+             << isentropic_vortex_parameters //
              << "subsection H - TimeIntegrator\n"
              << "  set cfl min               = 0.2\n"
              << "  set cfl max               = 0.2\n"
@@ -178,18 +124,17 @@ void run(const std::string &time_loop_parameters,
              << checkpointing_parameters //
              << "end\n";
 
-  if (Utilities::MPI::this_mpi_process(MPI_COMM_WORLD) == 0)
-    std::ofstream("user_task.prm") << parameters.str();
-  const int ierr = MPI_Barrier(MPI_COMM_WORLD);
-  AssertThrowMPI(ierr);
-
   {
-    Simulation<dim, dim, Number, HyperbolicDescription, ParabolicDescription>
-        simulation(MPI_COMM_WORLD);
-    UserTaskComposition<dim, Number> task_composition(simulation);
+    Simulation<dim, dim, Number, HD, PD> simulation(MPI_COMM_WORLD);
+    Logger<dim, dim, Number> logger(simulation, "/M - Logger");
+    Checkpointing<dim, dim, Number> checkpointing(simulation,
+                                                  "/N - Checkpointing");
+    TestTask test_task(simulation.mpi_ensemble());
+    Scheduler<Number> scheduler(
+        MPI_COMM_WORLD, {&simulation, &logger}, {&test_task, &checkpointing});
 
-    ParameterAcceptor::initialize("user_task.prm");
-    task_composition.run();
+    ParameterAcceptor::initialize(parameters);
+    scheduler.run();
   }
 
   ParameterAcceptor::clear();

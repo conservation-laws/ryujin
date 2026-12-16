@@ -5,12 +5,12 @@
 
 #include <ryujin/linear_algebra/sparse_matrix.h>
 
+/*
+ * Test scalar and SIMD (transposed) read access of SparseMatrixView.
+ */
+
 int main(int argc, char *argv[])
 {
-  //
-  // Test basic SIMD functionality:
-  //
-
   dealii::Utilities::MPI::MPI_InitFinalize mpi_initialization(argc, argv);
 
   using VA = dealii::VectorizedArray<double>;
@@ -32,14 +32,12 @@ int main(int argc, char *argv[])
   spars.add(13, 0);
   spars.compress();
 
-  dealii::IndexSet locally_owned(14);
-  locally_owned.add_range(0, 14);
-  dealii::IndexSet locally_relevant(14);
-  auto partitioner = std::make_shared<dealii::Utilities::MPI::Partitioner>(
-      locally_owned, locally_relevant, MPI_COMM_SELF);
+  const auto partitioner =
+      std::make_shared<dealii::Utilities::MPI::Partitioner>(14);
 
+  constexpr unsigned int n_internal = (12 / simd_width) * simd_width;
   ryujin::SparsityPattern<simd_width> my_sparsity(
-      (12 / simd_width) * simd_width, spars, partitioner);
+      n_internal, spars, partitioner);
 
   ryujin::SparseMatrix<double, 1, simd_width> my_sparse(my_sparsity);
   const auto my_sparsity_view = my_sparsity.view();
@@ -53,45 +51,35 @@ int main(int argc, char *argv[])
   my_sparse_view.write_entry(39., 13, 1);
   std::cout << "Matrix entries row by row" << std::endl;
   for (unsigned int i = 0; i < my_sparsity_view.n_rows(); ++i) {
-    for (unsigned int j = 0; j < my_sparsity_view.row_length(i); ++j) {
-      const auto a = my_sparse_view.read_entry(i, j);
-      std::cout << a << " ";
-    }
+    for (unsigned int j = 0; j < my_sparsity_view.row_length(i); ++j)
+      std::cout << my_sparse_view.read_entry(i, j) << " ";
     std::cout << std::endl;
   }
   std::cout << "Matrix entries by SIMD rows" << std::endl;
-  unsigned int i = 0;
-  for (; i < (12 / simd_width) * simd_width; i += simd_width) {
-    for (unsigned int j = 0; j < 3; ++j) {
-      const auto a = my_sparse_view.template read_entry<VA>(i, j);
-      std::cout << a << "   ";
-    }
+  for (unsigned int i = 0; i < n_internal; i += simd_width) {
+    for (unsigned int j = 0; j < 3; ++j)
+      std::cout << my_sparse_view.read_entry<VA>(i, j) << "   ";
     std::cout << std::endl;
   }
-  for (; i < 14; i++)
+  for (unsigned int i = n_internal; i < 14; i++)
     std::cout << my_sparse_view.read_entry(i, 0) << " "
               << my_sparse_view.read_entry(i, 1) << " ";
   std::cout << std::endl;
 
   std::cout << "Matrix entries transposed row by row" << std::endl;
   for (unsigned int i = 0; i < my_sparsity_view.n_rows(); ++i) {
-    for (unsigned int j = 0; j < my_sparsity_view.row_length(i); ++j) {
-      const auto a = my_sparse_view.read_transposed_entry(i, j);
-      std::cout << a << " ";
-    }
+    for (unsigned int j = 0; j < my_sparsity_view.row_length(i); ++j)
+      std::cout << my_sparse_view.read_transposed_entry(i, j) << " ";
     std::cout << std::endl;
   }
 
   std::cout << "Matrix entries transposed by SIMD row" << std::endl;
-  i = 0;
-  for (; i < (12 / simd_width) * simd_width; i += simd_width) {
-    for (unsigned int j = 0; j < 3; ++j) {
-      const auto a = my_sparse_view.template read_transposed_entry<VA>(i, j);
-      std::cout << a << "   ";
-    }
+  for (unsigned int i = 0; i < n_internal; i += simd_width) {
+    for (unsigned int j = 0; j < 3; ++j)
+      std::cout << my_sparse_view.read_transposed_entry<VA>(i, j) << "   ";
     std::cout << std::endl;
   }
-  for (; i < 14; i++)
+  for (unsigned int i = n_internal; i < 14; i++)
     std::cout << my_sparse_view.read_transposed_entry(i, 0) << " "
               << my_sparse_view.read_transposed_entry(i, 1) << " ";
   std::cout << std::endl;

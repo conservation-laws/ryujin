@@ -10,5 +10,5 @@ After move to HostSpace:
 HostSpace resident == 1
 DefaultSpace resident == 0
 Entry (0, 0): 42
-Entry (1, 1): 420
-Entry (2, 2): 4200
+Entry (1, 0): 420
+Entry (2, 0): 4200

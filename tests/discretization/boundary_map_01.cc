@@ -36,7 +36,7 @@ using namespace ryujin;
 using namespace dealii;
 
 constexpr int dim = 3;
-using Entry = std::array<double, 10>; // position, id, normal, masses
+using Entry = std::array<double, 9>; // position, id, normal, masses
 
 int main(int argc, char *argv[])
 {
@@ -83,8 +83,7 @@ int main(int argc, char *argv[])
                              normal[1],
                              normal[2],
                              double(normal_mass),
-                             double(boundary_mass),
-                             0.});
+                             double(boundary_mass)});
   }
 
   const auto gathered = Utilities::MPI::gather(MPI_COMM_WORLD, local_entries);
@@ -111,8 +110,9 @@ int main(int argc, char *argv[])
 
   std::cout << std::fixed << std::setprecision(6);
   for (const auto &entry : entries)
-    for (unsigned int k = 0; k < 9; ++k)
-      std::cout << std::setw(10) << entry[k] << (k == 8 ? "\n" : " ");
+    for (unsigned int k = 0; k < entry.size(); ++k)
+      std::cout << std::setw(10) << entry[k]
+                << (k + 1 == entry.size() ? "\n" : " ");
 
   std::cout << "surface: " << surface << std::endl;
   std::cout << "closure: " << closure.norm() << std::endl;

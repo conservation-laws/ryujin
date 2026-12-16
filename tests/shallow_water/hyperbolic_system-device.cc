@@ -3,14 +3,9 @@
 // Copyright (C) 2026 by the ryujin authors
 //
 
-#include <ryujin/base/loop.h>
-#include <ryujin/linear_algebra/multicomponent_vector.h>
 #include <ryujin/shallow_water/hyperbolic_system.h>
 
-#include <array>
-#include <iomanip>
-#include <iostream>
-#include <sstream>
+#include "../device_test.h"
 
 //
 // Test that the HyperbolicSystemView can be used on the device memory
@@ -24,62 +19,16 @@
 
 using namespace ryujin;
 
-using HostSpace = dealii::MemorySpace::Host;
-using DefaultSpace = dealii::MemorySpace::Default;
-
 constexpr int dim = 2;
 constexpr unsigned int problem_dimension = 1 + dim;
 constexpr unsigned int n_states = 8;
-
-using HostView = ShallowWater::HyperbolicSystemView<dim, double, HostSpace>;
-using DeviceView =
-    ShallowWater::HyperbolicSystemView<dim, double, DefaultSpace>;
-using state_type = typename HostView::state_type;
-using precomputed_type = typename HostView::precomputed_type;
-using initial_precomputed_type = typename HostView::initial_precomputed_type;
-
-
-/*
- * Runtime parameters. These do not depend on a state and are thus
- * computed separately:
- */
 
 constexpr const char *constant_names[]{"gravity",
                                        "manning_friction_coefficient",
                                        "reference_water_depth",
                                        "dry_state_relaxation_small",
                                        "dry_state_relaxation_large"};
-
 constexpr unsigned int n_constants = std::size(constant_names);
-
-
-template <typename View>
-DEAL_II_HOST_DEVICE dealii::Tensor<1, n_constants, double>
-compute_constants(const View &view)
-{
-  dealii::Tensor<1, n_constants, double> result;
-  unsigned int k = 0;
-
-  result[k++] = view.gravity();
-  result[k++] = view.manning_friction_coefficient();
-  result[k++] = view.reference_water_depth();
-  result[k++] = view.dry_state_relaxation_small();
-  result[k++] = view.dry_state_relaxation_large();
-
-  Assert(k == n_constants, dealii::ExcInternalError());
-  return result;
-}
-
-
-/*
- * A list of all state-dependent quantities and their sizes - used for
- * printing the results:
- */
-
-struct Quantity {
-  const char *name;
-  unsigned int size;
-};
 
 constexpr Quantity quantities[]{
     {"water_depth", 1},
@@ -117,201 +66,157 @@ constexpr Quantity quantities[]{
     {"apply_boundary_conditions<no_slip>", problem_dimension},
     {"apply_boundary_conditions<dynamic>", problem_dimension},
 };
-
-constexpr unsigned int n_results = []() {
-  unsigned int result = 0;
-  for (const auto &quantity : quantities)
-    result += quantity.size;
-  return result;
-}();
+constexpr unsigned int n_results = n_entries(quantities);
 
 
 /*
- * Some helper callables for testing apply_galilei_transform() and
- * apply_boundary_conditions().
+ * Runtime parameters. These do not depend on a state and are thus computed
+ * separately:
  */
-
-struct GalileiTransform {
-  template <typename T>
-  DEAL_II_HOST_DEVICE_ALWAYS_INLINE T operator()(const T &momentum) const
-  {
-    /* Rotate the momentum vector by 90 degrees: */
-    T result;
-    result[0] = -momentum[1];
-    result[1] = momentum[0];
-    return result;
-  }
-};
-
-
-struct DirichletData {
-  state_type U_bar;
-
-  DEAL_II_HOST_DEVICE_ALWAYS_INLINE state_type operator()() const
-  {
-    return U_bar;
-  }
-};
-
-
-template <typename View>
-DEAL_II_HOST_DEVICE dealii::Tensor<1, n_results, double>
-compute_quantities(const View &view,
-                   const state_type &U,
-                   const state_type &U_bar,
-                   const dealii::Tensor<1, dim, double> &normal,
-                   const dealii::Tensor<1, dim, double> &c_ij,
-                   const double d_ij,
-                   const double tau,
-                   const typename View::PrecomputedVectorView &pv,
-                   const typename View::InitialPrecomputedVectorView &ipv,
-                   const unsigned int i,
-                   const unsigned int j)
+template <typename MemorySpace>
+auto compute_constants(const ShallowWater::HyperbolicSystem &hyperbolic_system)
 {
-  dealii::Tensor<1, n_results, double> result;
-  unsigned int k = 0;
+  const auto view = hyperbolic_system.view<dim, double, MemorySpace>();
 
-  const auto &[eta_m, h_star, factor] =
-      pv.template read_tensor<double, precomputed_type>(i);
+  return evaluate<MemorySpace>(1, [=](const unsigned int) {
+    dealii::Tensor<1, n_constants, double> result;
+    unsigned int k = 0;
 
-  result[k++] = view.water_depth(U);
-  result[k++] = view.inverse_water_depth_mollified(U);
-  result[k++] = view.water_depth_sharp(U);
-  result[k++] = view.inverse_water_depth_sharp(U);
-  result[k++] = view.filter_dry_water_depth(view.water_depth(U));
+    append(result, k, view.gravity());
+    append(result, k, view.manning_friction_coefficient());
+    append(result, k, view.reference_water_depth());
+    append(result, k, view.dry_state_relaxation_small());
+    append(result, k, view.dry_state_relaxation_large());
 
-  {
-    const auto momentum = view.momentum(U);
-    for (unsigned int d = 0; d < dim; ++d)
-      result[k++] = momentum[d];
-  }
+    Assert(k == n_constants, dealii::ExcInternalError());
+    return result;
+  })[0];
+}
 
-  result[k++] = view.kinetic_energy(U);
-  result[k++] = view.pressure(U);
-  result[k++] = view.speed_of_sound(U);
-  result[k++] = view.mathematical_entropy(U);
 
-  {
-    const auto derivative = view.mathematical_entropy_derivative(U);
-    for (unsigned int d = 0; d < problem_dimension; ++d)
-      result[k++] = derivative[d];
-  }
+template <typename MemorySpace>
+auto compute_quantities(const ShallowWater::HyperbolicSystem &hyperbolic_system,
+                        MultiComponentVector<double> &U,
+                        MultiComponentVector<double> &precomputed,
+                        MultiComponentVector<double> &initial_precomputed)
+{
+  using View = ShallowWater::HyperbolicSystemView<dim, double, MemorySpace>;
+  using state_type = typename View::state_type;
+  using precomputed_type = typename View::precomputed_type;
 
-  result[k++] = view.is_admissible(U) ? 1. : 0.;
+  const auto view = hyperbolic_system.view<dim, double, MemorySpace>();
 
-  {
-    const auto f = view.f(U);
-    for (unsigned int d = 0; d < problem_dimension; ++d)
-      for (unsigned int e = 0; e < dim; ++e)
-        result[k++] = f[d][e];
-  }
+  U.move_to_memory_space<MemorySpace>();
+  precomputed.move_to_memory_space<MemorySpace>();
+  initial_precomputed.move_to_memory_space<MemorySpace>();
 
-  {
-    const auto g = view.g(U);
-    for (unsigned int d = 0; d < problem_dimension; ++d)
-      for (unsigned int e = 0; e < dim; ++e)
-        result[k++] = g[d][e];
-  }
+  const auto U_view = U.view<problem_dimension, MemorySpace>();
+  const typename View::PrecomputedVectorView pv =
+      precomputed.view<View::n_precomputed_values, MemorySpace>();
+  const typename View::InitialPrecomputedVectorView ipv =
+      initial_precomputed
+          .view<View::n_initial_precomputed_values, MemorySpace>();
 
   /*
-   * Exercise both flux_contribution() variants. The flux contribution
-   * consists of the state, the bathymetry, and the regularized velocity:
+   * A second state, a normal, a c_ij, a d_ij, and a time-step size used
+   * for the computations below:
    */
-  const auto flux_i = view.flux_contribution(pv, ipv, i, U);
-  const auto flux_j = view.flux_contribution(pv, ipv, &j, U_bar);
 
-  {
-    const auto &[U_i, Z_i, V_i] = flux_i;
-    const auto &[U_j, Z_j, V_j] = flux_j;
-    const auto state = view.star_state(U_i, V_i, Z_i, Z_j);
-    for (unsigned int d = 0; d < problem_dimension; ++d)
-      result[k++] = state[d];
-  }
+  state_type primitive_bar;
+  primitive_bar[0] = 1.4;
+  primitive_bar[1] = 0.3;
+  primitive_bar[2] = -0.2;
+  const auto U_bar = view.from_primitive_state(primitive_bar);
 
-  {
-    const auto states = view.equilibrated_states(flux_i, flux_j);
-    for (unsigned int l = 0; l < 2; ++l)
-      for (unsigned int d = 0; d < problem_dimension; ++d)
-        result[k++] = states[l][d];
-  }
+  dealii::Tensor<1, dim, double> normal;
+  normal[0] = 0.6;
+  normal[1] = -0.8;
 
-  {
-    const auto flux_divergence = view.flux_divergence(flux_i, flux_j, c_ij);
-    for (unsigned int d = 0; d < problem_dimension; ++d)
-      result[k++] = flux_divergence[d];
-  }
+  dealii::Tensor<1, dim, double> c_ij;
+  c_ij[0] = 0.25;
+  c_ij[1] = 0.5;
 
-  {
-    const auto flux_divergence =
-        view.high_order_flux_divergence(flux_i, flux_j, c_ij);
-    for (unsigned int d = 0; d < problem_dimension; ++d)
-      result[k++] = flux_divergence[d];
-  }
+  const double d_ij = 0.75;
+  const double tau = 0.1;
 
-  {
-    const auto affine_shift = view.affine_shift(flux_i, flux_j, c_ij, d_ij);
-    for (unsigned int d = 0; d < problem_dimension; ++d)
-      result[k++] = affine_shift[d];
-  }
+  return evaluate<MemorySpace>(n_states, [=](const unsigned int i) {
+    const unsigned int j = (i + 1) % n_states;
+    const auto U = U_view.read_tensor(i);
 
-  {
-    const auto source = view.manning_friction(U, h_star, factor, tau);
-    for (unsigned int d = 0; d < problem_dimension; ++d)
-      result[k++] = source[d];
-  }
+    dealii::Tensor<1, n_results, double> result;
+    unsigned int k = 0;
 
-  {
+    append(result, k, view.water_depth(U));
+    append(result, k, view.inverse_water_depth_mollified(U));
+    append(result, k, view.water_depth_sharp(U));
+    append(result, k, view.inverse_water_depth_sharp(U));
+    append(result, k, view.filter_dry_water_depth(view.water_depth(U)));
+    append(result, k, view.momentum(U));
+    append(result, k, view.kinetic_energy(U));
+    append(result, k, view.pressure(U));
+    append(result, k, view.speed_of_sound(U));
+    append(result, k, view.mathematical_entropy(U));
+    append(result, k, view.mathematical_entropy_derivative(U));
+    append(result, k, view.is_admissible(U) ? 1. : 0.);
+    append(result, k, view.f(U));
+    append(result, k, view.g(U));
+
+    /*
+     * Exercise both flux_contribution() variants. The flux contribution
+     * consists of the state, the bathymetry, and the regularized velocity:
+     */
+    const auto flux_i = view.flux_contribution(pv, ipv, i, U);
+    const auto flux_j = view.flux_contribution(pv, ipv, &j, U_bar);
+
+    {
+      const auto &[U_i, Z_i, V_i] = flux_i;
+      const auto &[U_j, Z_j, V_j] = flux_j;
+      append(result, k, view.star_state(U_i, V_i, Z_i, Z_j));
+    }
+
+    append(result, k, view.equilibrated_states(flux_i, flux_j));
+    append(result, k, view.flux_divergence(flux_i, flux_j, c_ij));
+    append(result, k, view.high_order_flux_divergence(flux_i, flux_j, c_ij));
+    append(result, k, view.affine_shift(flux_i, flux_j, c_ij, d_ij));
+
+    {
+      const auto &[eta_m, h_star, factor] =
+          pv.template read_tensor<double, precomputed_type>(i);
+      append(result, k, view.manning_friction(U, h_star, factor, tau));
+    }
+
     /* Exercise both nodal_source() variants: */
-    const auto source_i = view.nodal_source(pv, ipv, i, U, tau);
-    for (unsigned int d = 0; d < problem_dimension; ++d)
-      result[k++] = source_i[d];
+    append(result, k, view.nodal_source(pv, ipv, i, U, tau));
+    append(result, k, view.nodal_source(pv, ipv, &j, U_bar, tau));
 
-    const auto source_j = view.nodal_source(pv, ipv, &j, U_bar, tau);
-    for (unsigned int d = 0; d < problem_dimension; ++d)
-      result[k++] = source_j[d];
-  }
+    const auto primitive_state = view.to_primitive_state(U);
+    append(result, k, primitive_state);
+    append(result, k, view.from_primitive_state(primitive_state));
 
-  const auto primitive_state = view.to_primitive_state(U);
-  for (unsigned int d = 0; d < problem_dimension; ++d)
-    result[k++] = primitive_state[d];
+    {
+      /* Exercise expand_state() with a one dimensional initial state: */
+      dealii::Tensor<1, 2, double> initial_state;
+      initial_state[0] = primitive_state[0];
+      initial_state[1] = primitive_state[1];
+      append(result, k, view.from_initial_state(initial_state));
+    }
 
-  {
-    const auto state = view.from_primitive_state(primitive_state);
-    for (unsigned int d = 0; d < problem_dimension; ++d)
-      result[k++] = state[d];
-  }
+    /* Rotate the momentum vector by 90 degrees: */
+    const auto rotate = [](const auto &momentum) {
+      auto rotated = momentum;
+      rotated[0] = -momentum[1];
+      rotated[1] = momentum[0];
+      return rotated;
+    };
+    append(result, k, view.apply_galilei_transform(U, rotate));
 
-  {
-    /* Exercise expand_state() with a one dimensional initial state: */
-    dealii::Tensor<1, 2, double> initial_state;
-    initial_state[0] = primitive_state[0];
-    initial_state[1] = primitive_state[1];
-    const auto state = view.from_initial_state(initial_state);
-    for (unsigned int d = 0; d < problem_dimension; ++d)
-      result[k++] = state[d];
-  }
+    append(result,
+           k,
+           view.template prescribe_riemann_characteristic<1>(U, U_bar, normal));
+    append(result,
+           k,
+           view.template prescribe_riemann_characteristic<2>(U_bar, U, normal));
 
-  {
-    const auto state = view.apply_galilei_transform(U, GalileiTransform{});
-    for (unsigned int d = 0; d < problem_dimension; ++d)
-      result[k++] = state[d];
-  }
-
-  {
-    const auto state =
-        view.template prescribe_riemann_characteristic<1>(U, U_bar, normal);
-    for (unsigned int d = 0; d < problem_dimension; ++d)
-      result[k++] = state[d];
-  }
-
-  {
-    const auto state =
-        view.template prescribe_riemann_characteristic<2>(U_bar, U, normal);
-    for (unsigned int d = 0; d < problem_dimension; ++d)
-      result[k++] = state[d];
-  }
-
-  {
     /*
      * Only iterate over boundary ids that are actually implemented in
      * apply_boundary_conditions().
@@ -323,17 +228,15 @@ compute_quantities(const View &view,
                                                Boundary::no_slip,
                                                Boundary::dynamic};
 
-    const DirichletData dirichlet_data{U_bar};
-    for (const auto id : ids) {
-      const auto state =
-          view.apply_boundary_conditions(id, U, normal, dirichlet_data);
-      for (unsigned int d = 0; d < problem_dimension; ++d)
-        result[k++] = state[d];
-    }
-  }
+    const auto dirichlet_data = [=]() { return U_bar; };
+    for (const auto id : ids)
+      append(result,
+             k,
+             view.apply_boundary_conditions(id, U, normal, dirichlet_data));
 
-  Assert(k == n_results, dealii::ExcInternalError());
-  return result;
+    Assert(k == n_results, dealii::ExcInternalError());
+    return result;
+  });
 }
 
 
@@ -358,37 +261,14 @@ int main(int argc, char *argv[])
              << "end" << std::endl;
   dealii::ParameterAcceptor::initialize(parameters);
 
-  const auto host_view = hyperbolic_system.view<dim, double, HostSpace>();
-  const auto device_view = hyperbolic_system.view<dim, double, DefaultSpace>();
+  using View = ShallowWater::HyperbolicSystemView<dim, double, HostSpace>;
+  const auto view = hyperbolic_system.view<dim, double, HostSpace>();
 
-  /* Set up locally owned and relevant index sets. */
-
-  dealii::IndexSet locally_owned(n_states);
-  dealii::IndexSet locally_relevant(n_states);
-  locally_owned.add_range(0, n_states);
-  locally_relevant.add_range(0, n_states);
-
-  const auto scalar_partitioner =
-      std::make_shared<dealii::Utilities::MPI::Partitioner>(
-          locally_owned, locally_relevant, MPI_COMM_WORLD);
-
-  MultiComponentVector<double> U;
-  U.reinit_with_scalar_partitioner(scalar_partitioner, problem_dimension);
-
-  MultiComponentVector<double> precomputed;
-  precomputed.reinit_with_scalar_partitioner(scalar_partitioner,
-                                             HostView::n_precomputed_values);
-
+  auto U = create_vector(n_states, problem_dimension);
+  auto precomputed = create_vector(n_states, View::n_precomputed_values);
   /* The precomputed initial values store the bathymetry: */
-  MultiComponentVector<double> initial_precomputed;
-  initial_precomputed.reinit_with_scalar_partitioner(
-      scalar_partitioner, HostView::n_initial_precomputed_values);
-
-  MultiComponentVector<double> constants;
-  constants.reinit_with_scalar_partitioner(scalar_partitioner, n_constants);
-
-  MultiComponentVector<double> results;
-  results.reinit_with_scalar_partitioner(scalar_partitioner, n_results);
+  auto initial_precomputed =
+      create_vector(n_states, View::n_initial_precomputed_values);
 
   /*
    * Fill states, precomputed values, and the bathymetry on the host
@@ -396,157 +276,46 @@ int main(int argc, char *argv[])
    * that it increases from every wet state i to its neighbor (i + 1) %
    * n_states:
    */
+
   {
-    const auto U_view = U.view<problem_dimension, HostSpace>();
+    const auto U_view = U.view<problem_dimension>();
     const auto precomputed_view =
-        precomputed.view<HostView::n_precomputed_values, HostSpace>();
+        precomputed.view<View::n_precomputed_values>();
     const auto initial_precomputed_view =
-        initial_precomputed
-            .view<HostView::n_initial_precomputed_values, HostSpace>();
+        initial_precomputed.view<View::n_initial_precomputed_values>();
 
     for (unsigned int i = 0; i < n_states; ++i) {
-      state_type primitive;
+      typename View::state_type primitive;
       primitive[0] = 0.25 * i;
       primitive[1] = 0.8 * i;
       primitive[2] = -0.4 * i;
-      const auto U_i = host_view.from_primitive_state(primitive);
+      const auto U_i = view.from_primitive_state(primitive);
       U_view.write_tensor(U_i, i);
 
-      const precomputed_type prec_i{
-          host_view.mathematical_entropy(U_i),
-          ryujin::pow(host_view.water_depth_sharp(U_i), 4. / 3.),
-          host_view.manning_friction_factor(U_i)};
+      const typename View::precomputed_type prec_i{
+          view.mathematical_entropy(U_i),
+          ryujin::pow(view.water_depth_sharp(U_i), 4. / 3.),
+          view.manning_friction_factor(U_i)};
       precomputed_view.write_tensor(prec_i, i);
 
-      const initial_precomputed_type bathymetry_i{0.05 * ((i + 7) % n_states)};
+      const typename View::initial_precomputed_type bathymetry_i{
+          0.05 * ((i + 7) % n_states)};
       initial_precomputed_view.write_tensor(bathymetry_i, i);
     }
   }
 
-  /*
-   * A second state, a normal, a c_ij, a d_ij, and a time-step size used
-   * for the computations below:
-   */
+  const auto host_constants = compute_constants<HostSpace>(hyperbolic_system);
+  const auto device_constants =
+      compute_constants<DefaultSpace>(hyperbolic_system);
 
-  state_type U_bar;
-  {
-    state_type primitive;
-    primitive[0] = 1.4;
-    primitive[1] = 0.3;
-    primitive[2] = -0.2;
-    U_bar = host_view.from_primitive_state(primitive);
-  }
-
-  dealii::Tensor<1, dim, double> normal;
-  normal[0] = 0.6;
-  normal[1] = -0.8;
-
-  dealii::Tensor<1, dim, double> c_ij;
-  c_ij[0] = 0.25;
-  c_ij[1] = 0.5;
-
-  const double d_ij = 0.75;
-  const double tau = 0.1;
-
-  /* Compute all quantities on the host: */
-
-  const auto host_constants = compute_constants(host_view);
-
-  std::array<dealii::Tensor<1, n_results, double>, n_states> host_results;
-  {
-    const auto pv =
-        precomputed.view<HostView::n_precomputed_values, HostSpace>();
-    const auto ipv =
-        initial_precomputed
-            .view<HostView::n_initial_precomputed_values, HostSpace>();
-
-    const auto U_view = U.view<problem_dimension, HostSpace>();
-    for (unsigned int i = 0; i < n_states; ++i) {
-      const unsigned int j = (i + 1) % n_states;
-      const auto U_i = U_view.read_tensor<double>(i);
-      host_results[i] = compute_quantities(
-          host_view, U_i, U_bar, normal, c_ij, d_ij, tau, pv, ipv, i, j);
-    }
-  }
-
-  /* Compute the same quantities on the default space: */
-
-  U.move_to_memory_space<DefaultSpace>();
-  precomputed.move_to_memory_space<DefaultSpace>();
-  initial_precomputed.move_to_memory_space<DefaultSpace>();
-  constants.move_to_memory_space<DefaultSpace>();
-  results.move_to_memory_space<DefaultSpace>();
-
-  {
-    const auto U_view = U.view<problem_dimension, DefaultSpace>();
-    const auto pv =
-        precomputed.view<HostView::n_precomputed_values, DefaultSpace>();
-    const auto ipv =
-        initial_precomputed
-            .view<HostView::n_initial_precomputed_values, DefaultSpace>();
-    const auto constants_view = constants.view<n_constants, DefaultSpace>();
-    const auto results_view = results.view<n_results, DefaultSpace>();
-
-    ryujin::loop<DefaultSpace, double>(
-        "test_constants",
-        [=](auto, const unsigned int i) {
-          constants_view.write_tensor(compute_constants(device_view), i);
-        },
-        0,
-        0,
-        1);
-
-    ryujin::loop<DefaultSpace, double>(
-        "test_quantities",
-        [=](auto, const unsigned int i) {
-          const unsigned int j = (i + 1) % n_states;
-          const auto U_i = U_view.read_tensor(i);
-          const auto result = compute_quantities(
-              device_view, U_i, U_bar, normal, c_ij, d_ij, tau, pv, ipv, i, j);
-          results_view.write_tensor(result, i);
-        },
-        0,
-        0,
-        n_states);
-  }
-
-  constants.move_to_memory_space<HostSpace>();
-  results.move_to_memory_space<HostSpace>();
-
-  const auto constants_view = constants.view<n_constants, HostSpace>();
-  const auto results_view = results.view<n_results, HostSpace>();
-
-  const unsigned int index = 0;
-  const auto device_constants = constants_view.read_tensor<double>(index);
-
-  std::array<dealii::Tensor<1, n_results, double>, n_states> device_results;
-  for (unsigned int i = 0; i < n_states; ++i)
-    device_results[i] = results_view.read_tensor<double>(i);
-
-  /* Print all results: */
+  const auto host = compute_quantities<HostSpace>(
+      hyperbolic_system, U, precomputed, initial_precomputed);
+  const auto device = compute_quantities<DefaultSpace>(
+      hyperbolic_system, U, precomputed, initial_precomputed);
 
   std::cout << "Runtime parameters:\n\n";
-  for (unsigned int k = 0; k < n_constants; ++k) {
-    std::cout << constant_names[k] << " (host):   " << host_constants[k]
-              << "\n";
-    std::cout << constant_names[k] << " (device): " << device_constants[k]
-              << "\n";
-  }
+  print_constants(constant_names, host_constants, device_constants);
 
   std::cout << "\nDerived quantities for " << n_states << " states:\n";
-  unsigned int offset = 0;
-  for (const auto &quantity : quantities) {
-    std::cout << "\n" << quantity.name << " (host):  ";
-    for (unsigned int i = 0; i < n_states; ++i)
-      for (unsigned int k = 0; k < quantity.size; ++k)
-        std::cout << " " << host_results[i][offset + k];
-
-    std::cout << "\n" << quantity.name << " (device):";
-    for (unsigned int i = 0; i < n_states; ++i)
-      for (unsigned int k = 0; k < quantity.size; ++k)
-        std::cout << " " << device_results[i][offset + k];
-    std::cout << "\n";
-
-    offset += quantity.size;
-  }
+  print_quantities(quantities, host, device);
 }

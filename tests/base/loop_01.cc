@@ -32,16 +32,11 @@ int main(int argc, char *argv[])
   std::cout << std::setprecision(10);
   std::cout << std::scientific;
 
-  /* Set up locally owned and relevant index sets. */
-
-  dealii::IndexSet locally_owned(n_states);
-  dealii::IndexSet locally_relevant(n_states);
-  locally_owned.add_range(0, n_states);
-  locally_relevant.add_range(0, n_states);
-
   const auto scalar_partitioner =
       std::make_shared<dealii::Utilities::MPI::Partitioner>(
-          locally_owned, locally_relevant, MPI_COMM_WORLD);
+          dealii::complete_index_set(n_states),
+          dealii::complete_index_set(n_states),
+          MPI_COMM_WORLD);
 
   MultiComponentVector<double> U;
   U.reinit_with_scalar_partitioner(scalar_partitioner, n_comp);
@@ -56,11 +51,7 @@ int main(int argc, char *argv[])
     U.view<n_comp>().write_tensor<double>(U_i, i);
   }
 
-  /*
-   * The loop body. Note that the body takes the (memory space dependent)
-   * vector views as additional arguments so that we can use the very same
-   * functor for the host and the device loop.
-   */
+  /* The body takes the vector views as arguments and runs on both spaces: */
 
   const auto body = [=](auto sentinel,
                         const auto &U_view,

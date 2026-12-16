@@ -6,39 +6,29 @@
 #include <ryujin/base/loop.h>
 #include <ryujin/linear_algebra/sparse_matrix.h>
 
+/*
+ * Test explicit transfers of SparseMatrix: copy_to_memory_space() keeps both
+ * memory spaces resident, move_to_memory_space() deallocates the moved-from
+ * memory space.
+ */
+
 int main(int argc, char *argv[])
 {
-  //
-  // Test the MirroredResidency state machine with explicit transfers:
-  // copy_to_memory_space() keeps both memory spaces resident,
-  // move_to_memory_space() deallocates the moved-from memory space.
-  //
-
   dealii::Utilities::MPI::MPI_InitFinalize mpi_initialization(argc, argv);
 
-  using VA = dealii::VectorizedArray<double>;
-  constexpr auto simd_width = VA::size();
+  constexpr auto simd_width = dealii::VectorizedArray<double>::size();
 
   /* Create sparsity pattern: */
 
   ryujin::DynamicSparsityPattern dsp;
   dsp.reinit(dealii::complete_index_set(3));
-  dsp.add(0, 0);
-  dsp.add(0, 1);
-  dsp.add(0, 2);
-  dsp.add(1, 0);
-  dsp.add(1, 1);
-  dsp.add(1, 2);
-  dsp.add(2, 0);
-  dsp.add(2, 1);
-  dsp.add(2, 2);
+  for (unsigned int i = 0; i < 3; ++i)
+    for (unsigned int j = 0; j < 3; ++j)
+      dsp.add(i, j);
   dsp.compress();
 
-  dealii::IndexSet locally_owned(3);
-  locally_owned.add_range(0, 3);
-  dealii::IndexSet locally_relevant(3);
-  auto partitioner = std::make_shared<dealii::Utilities::MPI::Partitioner>(
-      locally_owned, locally_relevant, MPI_COMM_SELF);
+  const auto partitioner =
+      std::make_shared<dealii::Utilities::MPI::Partitioner>(3);
 
   ryujin::SparsityPattern<simd_width> sparsity_pattern(0, dsp, partitioner);
   sparsity_pattern.copy_to_memory_space<dealii::MemorySpace::Default>();
@@ -78,10 +68,7 @@ int main(int argc, char *argv[])
   sparse_matrix.copy_to_memory_space<DefaultSpace>();
   print_status();
 
-  /*
-   * Under explicit transfers a writable host access with both memory
-   * spaces resident is permitted and performs no invalidation:
-   */
+  /* A writable host access with both spaces resident invalidates nothing: */
 
   {
     auto view = sparse_matrix.view<HostSpace>();
@@ -90,11 +77,7 @@ int main(int argc, char *argv[])
   std::cout << "After writable host access:" << std::endl;
   print_status();
 
-  /*
-   * Moving to the host with both memory spaces resident deallocates the
-   * device mirror without copying it back - the host mutation above must
-   * survive:
-   */
+  /* Moving to the host does not copy back: the host write must survive. */
 
   std::cout << "After move to HostSpace:" << std::endl;
   sparse_matrix.move_to_memory_space<HostSpace>();
@@ -128,8 +111,7 @@ int main(int argc, char *argv[])
 
   /* Read the data back through a read only host view: */
 
-  const auto &const_matrix = sparse_matrix;
-  const auto host_view = const_matrix.view<HostSpace>();
+  const auto host_view = std::as_const(sparse_matrix).view<HostSpace>();
   std::cout << "Entry (0, 0): " << host_view.read_entry(0, 0) << std::endl;
   std::cout << "Entry (1, 0): " << host_view.read_entry(1, 0) << std::endl;
   std::cout << "Entry (2, 0): " << host_view.read_entry(2, 0) << std::endl;

@@ -148,11 +148,7 @@ int main(int argc, char *argv[])
               << std::endl;
     std::cout << "modified: " << lenient.modified() << std::endl;
 
-    /*
-     * The subsections of "C - Discretization" are selected by the entry
-     * "geometry". Print the active ones, and the subsections that are
-     * written:
-     */
+    /* The entry "geometry" selects the active subsections: */
     const auto print_active = [](const ParameterModel &model) {
       std::cout << "active:";
       const auto &sections = model.sections();
@@ -175,9 +171,7 @@ int main(int argc, char *argv[])
         "x";
     std::cout << "invalid: " << geometry.n_invalid() << std::endl;
 
-    std::ostringstream full;
-    prm.print_parameters(full, dealii::ParameterHandler::ShortPRM);
-    std::istringstream written(geometry.remove_inactive_sections(full.str()));
+    std::istringstream written(geometry.remove_inactive_sections(stream.str()));
     std::string line;
     while (std::getline(written, line))
       if (line.starts_with("  subsection "))

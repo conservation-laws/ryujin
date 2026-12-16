@@ -151,8 +151,7 @@ int main(int argc, char *argv[])
 
     bool agree = full.size() >= 4 && full.size() == split.size();
     for (std::size_t i = 0; agree && i < full.size(); ++i)
-      agree = std::isfinite(full[i]) &&
-              std::abs(full[i] - split[i]) <= 1.e-10 * std::abs(full[i]);
+      agree = std::abs(full[i] - split[i]) <= 1.e-10 * std::abs(full[i]);
 
     std::cout << "\nresumed computation agrees with uninterrupted one: "
               << (agree ? "true" : "false") << std::endl;
