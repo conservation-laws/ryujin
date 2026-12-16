@@ -169,7 +169,26 @@ namespace ryujin
     dg_q2,
 
     /** dG Q3: discontinuous bi- (tri-) cubic Lagrange elements */
-    dg_q3
+    dg_q3,
+
+    /**
+     * broken Q1: discontinuous bi- (tri-) linear Lagrange elements
+     * without face coupling. The degrees of freedom of neighboring cells
+     * do not couple: the stencil and all matrices are cell local.
+     */
+    broken_q1,
+
+    /**
+     * broken Q2: discontinuous bi- (tri-) quadratic Lagrange elements
+     * without face coupling
+     */
+    broken_q2,
+
+    /**
+     * broken Q3: discontinuous bi- (tri-) cubic Lagrange elements without
+     * face coupling
+     */
+    broken_q3
   };
 } // namespace ryujin
 
@@ -191,7 +210,10 @@ DECLARE_ENUM(ryujin::Ansatz,
                   {ryujin::Ansatz::cg_q3, "cG Q3"},
                   {ryujin::Ansatz::dg_q1, "dG Q1"},
                   {ryujin::Ansatz::dg_q2, "dG Q2"},
-                  {ryujin::Ansatz::dg_q3, "dG Q3"}));
+                  {ryujin::Ansatz::dg_q3, "dG Q3"},
+                  {ryujin::Ansatz::broken_q1, "broken Q1"},
+                  {ryujin::Ansatz::broken_q2, "broken Q2"},
+                  {ryujin::Ansatz::broken_q3, "broken Q3"}));
 #endif
 
 namespace ryujin
@@ -355,7 +377,6 @@ namespace ryujin
     bool have_discontinuous_ansatz() const
     {
       switch (ansatz_) {
-        /* Continuous Ansatz: */
       case Ansatz::cg_q1:
         [[fallthrough]];
       case Ansatz::cg_q2:
@@ -363,17 +384,64 @@ namespace ryujin
       case Ansatz::cg_q3:
         return false;
 
-        /* Discontinuous Ansatz: */
+      case Ansatz::dg_q1:
+        [[fallthrough]];
+      case Ansatz::dg_q2:
+        [[fallthrough]];
+      case Ansatz::dg_q3:
+        [[fallthrough]];
+      case Ansatz::broken_q1:
+        [[fallthrough]];
+      case Ansatz::broken_q2:
+        [[fallthrough]];
+      case Ansatz::broken_q3:
+        return true;
+      }
+
+      Assert(false, dealii::ExcInternalError());
+      __builtin_trap();
+    }
+
+    /**
+     * Return a boolean indicating whether the degrees of freedom of
+     * neighboring cells couple via face integrals, as is the case for a
+     * discontinuous Galerkin ("dG") ansatz.
+     */
+    bool have_face_coupling() const
+    {
+      switch (ansatz_) {
       case Ansatz::dg_q1:
         [[fallthrough]];
       case Ansatz::dg_q2:
         [[fallthrough]];
       case Ansatz::dg_q3:
         return true;
+
+      case Ansatz::cg_q1:
+        [[fallthrough]];
+      case Ansatz::cg_q2:
+        [[fallthrough]];
+      case Ansatz::cg_q3:
+        [[fallthrough]];
+      case Ansatz::broken_q1:
+        [[fallthrough]];
+      case Ansatz::broken_q2:
+        [[fallthrough]];
+      case Ansatz::broken_q3:
+        return false;
       }
 
-      AssertThrow(false, dealii::ExcInternalError());
+      Assert(false, dealii::ExcInternalError());
       __builtin_trap();
+    }
+
+    /**
+     * Return a boolean indicating whether the chosen Ansatz is "broken":
+     * a discontinuous ansatz without face coupling.
+     */
+    bool have_broken_ansatz() const
+    {
+      return have_discontinuous_ansatz() && !have_face_coupling();
     }
 
     /**
@@ -385,18 +453,24 @@ namespace ryujin
       case Ansatz::cg_q1:
         [[fallthrough]];
       case Ansatz::dg_q1:
+        [[fallthrough]];
+      case Ansatz::broken_q1:
         return 1;
       case Ansatz::cg_q2:
         [[fallthrough]];
       case Ansatz::dg_q2:
+        [[fallthrough]];
+      case Ansatz::broken_q2:
         return 2;
       case Ansatz::cg_q3:
         [[fallthrough]];
       case Ansatz::dg_q3:
+        [[fallthrough]];
+      case Ansatz::broken_q3:
         return 3;
       }
 
-      AssertThrow(false, dealii::ExcInternalError());
+      Assert(false, dealii::ExcInternalError());
       __builtin_trap();
     }
 
