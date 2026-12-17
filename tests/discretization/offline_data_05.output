@@ -1,0 +1,20 @@
+broken Q1, 2D
+  every owned degree of freedom is in exactly one row: true
+  all rows are complete: true
+  averaging preserves the mass: true
+  averaging reproduces a continuous vector: true
+broken Q2, 2D
+  every owned degree of freedom is in exactly one row: true
+  all rows are complete: true
+  averaging preserves the mass: true
+  averaging reproduces a continuous vector: true
+broken Q1, 3D
+  every owned degree of freedom is in exactly one row: true
+  all rows are complete: true
+  averaging preserves the mass: true
+  averaging reproduces a continuous vector: true
+broken Q1, 2D, hanging nodes
+  every owned degree of freedom is in exactly one row: true
+  all rows are complete: true
+  averaging preserves the mass: true
+  averaging reproduces a continuous vector: true
