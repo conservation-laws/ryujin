@@ -36,7 +36,7 @@ namespace ryujin
    * @ingroup Typed
    */
   template <typename HD, int dim, typename Number = double>
-  class HyperbolicModule final : public Interface::HyperbolicModule<dim, Number>
+  class HyperbolicModule : public Interface::HyperbolicModule<dim, Number>
   {
   public:
     /**
@@ -239,8 +239,8 @@ namespace ryujin
      * The graph viscosity and indicator values are stored internally and
      * used by a subsequent call to update().
      */
-    Number compute_tau_max(const StateVector<Number> &old_state_vector,
-                           Number tau_max) const;
+    virtual Number compute_tau_max(const StateVector<Number> &old_state_vector,
+                                   Number tau_max) const;
 
     /**
      * The second part of forward_euler_step(): perform the low-order
@@ -252,12 +252,12 @@ namespace ryujin
      * if the update violates the invariant domain. In both cases @p
      * tau_max is the suggested time-step size.
      */
-    void update(const StateVector<Number> &old_state_vector,
-                StageVectors stage_state_vectors,
-                StageWeights stage_weights,
-                StateVector<Number> &new_state_vector,
-                Number tau,
-                Number tau_max) const;
+    virtual void update(const StateVector<Number> &old_state_vector,
+                        StageVectors stage_state_vectors,
+                        StageWeights stage_weights,
+                        StateVector<Number> &new_state_vector,
+                        Number tau,
+                        Number tau_max) const;
 
     //@}
     /**
@@ -296,7 +296,7 @@ namespace ryujin
      */
     ACCESSOR_READ_ONLY(alpha)
 
-  private:
+  protected:
     //@}
     /**
      * @name Internal methods
