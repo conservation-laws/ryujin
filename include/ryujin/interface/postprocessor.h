@@ -170,7 +170,9 @@ namespace ryujin
        * the individual vectors this either asserts that the memory space is
        * resident, or triggers an implicit memory transfer.
        *
-       * @note Postprocessed quantities cannot be extracted at points.
+       * @note Postprocessed quantities, and components of the dynamic
+       * state that are not stored in the finite element space of the
+       * ansatz, cannot be extracted at points.
        */
       virtual void extract(const Selection &selection,
                            const StateVector<Number> &state_vector,
