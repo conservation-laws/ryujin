@@ -36,7 +36,7 @@ namespace ryujin
    * @ingroup Typed
    */
   template <typename HD, int dim, typename Number = double>
-  class HyperbolicModule final : public Interface::HyperbolicModule<dim, Number>
+  class HyperbolicModule : public Interface::HyperbolicModule<dim, Number>
   {
   public:
     /**
@@ -229,6 +229,36 @@ namespace ryujin
         Number tau,
         Number tau_max = std::numeric_limits<Number>::max()) const override;
 
+    /**
+     * The first part of forward_euler_step(): compute the graph viscosity
+     * d_ij and the indicator alpha_i for the state @p old_state_vector and
+     * return the maximal admissible time-step size according to the CFL
+     * condition, but at most @p tau_max. The maximal time-step size is
+     * synchronized over all MPI ranks.
+     *
+     * The graph viscosity and indicator values are stored internally and
+     * used by a subsequent call to update().
+     */
+    virtual Number compute_tau_max(const StateVector<Number> &old_state_vector,
+                                   Number tau_max) const;
+
+    /**
+     * The second part of forward_euler_step(): perform the low-order
+     * update, compute limiter bounds, and perform the high-order update
+     * with the time-step size @p tau. The function requires that
+     * compute_tau_max() was called on @p old_state_vector prior. The value
+     * @p tau_max is used for signalling a restart: A restart is signalled
+     * if @p tau exceeds @p tau_max by more than the acceptable ratio, or
+     * if the update violates the invariant domain. In both cases @p
+     * tau_max is the suggested time-step size.
+     */
+    virtual void update(const StateVector<Number> &old_state_vector,
+                        StageVectors stage_state_vectors,
+                        StageWeights stage_weights,
+                        StateVector<Number> &new_state_vector,
+                        Number tau,
+                        Number tau_max) const;
+
     //@}
     /**
      * @name Information and statistics
@@ -266,7 +296,7 @@ namespace ryujin
      */
     ACCESSOR_READ_ONLY(alpha)
 
-  private:
+  protected:
     //@}
     /**
      * @name Internal methods
@@ -274,18 +304,17 @@ namespace ryujin
     //@{
 
     /**
-     * The implementation of the forward_euler_step() function for a fixed
-     * number of stages @p stages. The forward_euler_step() function dispatches
-     * to it with the number of supplied stage state vectors.
+     * The implementation of the update() function for a fixed number of
+     * stages @p stages. The update() function dispatches to it with the
+     * number of supplied stage state vectors.
      */
     template <int stages>
-    Number forward_euler_step(const StateVector<Number> &old_state_vector,
-                              StageVectors stage_state_vectors,
-                              StageWeights stage_weights,
-                              StateVector<Number> &new_state_vector,
-                              Number t,
-                              Number tau,
-                              Number tau_max) const;
+    void update(const StateVector<Number> &old_state_vector,
+                StageVectors stage_state_vectors,
+                StageWeights stage_weights,
+                StateVector<Number> &new_state_vector,
+                Number tau,
+                Number tau_max) const;
 
     /**
      * Update all boundary values of the hyperbolic state vector component
