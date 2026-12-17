@@ -98,18 +98,19 @@ namespace ryujin
     enum class Operation : std::uint8_t { value, schlieren, vorticity };
 
     /**
-     * The arrays the kernel returned by reader() reads from.
+     * A component the kernel returned by reader() reads: its section and
+     * index, and a view of the scalar vector for a parabolic or registered
+     * component.
      */
     template <typename MemorySpace>
-    struct ReaderStorage {
-      struct Component {
-        Section section;
-        unsigned int index;
-      };
-
-      Mirrored<Component *> components{"postprocessor_components"};
-      Mirrored<VectorView<1, MemorySpace> *> scalars{"postprocessor_scalars"};
+    struct Component {
+      Section section;
+      unsigned int index;
+      VectorView<1, MemorySpace> scalar;
     };
+
+    template <typename MemorySpace>
+    using Components = Mirrored<Component<MemorySpace> *>;
 
     /**
      * Returns a lambda kernel read(sentinel, i, write) that calls
@@ -120,13 +121,13 @@ namespace ryujin
      * @note The parts of the state vector that we need to read from are
      * made resident via copy_to_memory_space<>().
      *
-     * @note The kernel reads from arrays stored in @p reader_storage,
-     * which thus has to outlive the kernel.
+     * @note The kernel reads from the array @p components, which thus has
+     * to outlive the kernel.
      */
     template <typename MemorySpace>
     auto reader(const Selection &selection,
                 const StateVector<Number> &state_vector,
-                ReaderStorage<MemorySpace> &reader_storage) const;
+                Components<MemorySpace> &components) const;
 
     dealii::ObserverPointer<const Interface::OfflineData<dim, Number>>
         offline_data_;
@@ -278,7 +279,7 @@ namespace ryujin
   auto Postprocessor<Description, dim, Number>::reader(
       const Selection &selection,
       const StateVector<Number> &state_vector,
-      ReaderStorage<MemorySpace> &reader_storage) const
+      Components<MemorySpace> &components) const
   {
     const auto &selected = selection.components;
     const auto selects = [&](const Section section) {
@@ -323,18 +324,15 @@ namespace ryujin
     }
 
     /*
-     * Set up the components, and a view for every parabolic and registered
-     * component, on the host, and copy them into arrays residing on the
-     * memory space:
+     * Set up the components, with a view for every parabolic and
+     * registered component, on the host, and copy them into an array
+     * residing on the memory space:
      */
 
     const unsigned int n_components = selected.size();
 
-    reader_storage.components.reinit(n_components);
-    reader_storage.scalars.reinit(n_components);
-
-    auto *host_components = reader_storage.components.view();
-    auto *host_scalars = reader_storage.scalars.view();
+    components.reinit(n_components);
+    auto *host_components = components.view();
 
     /*
      * Return the registered quantity with the given index. The callback
@@ -365,23 +363,19 @@ namespace ryujin
     for (unsigned int k = 0; k < n_components; ++k) {
       const auto section = Section(selected[k].first);
       const auto index = selected[k].second;
-      host_components[k] = {section, index};
+      host_components[k] = {section, index, {}};
 
       if (section == Section::dynamic_state || section == Section::registered) {
         const auto &vector = section == Section::dynamic_state
                                  ? state_vector.dynamic_state[index]
                                  : registered(index);
         copy_to_memory_space<MemorySpace>(vector);
-        host_scalars[k] = vector.template view<1, MemorySpace>();
+        host_components[k].scalar = vector.template view<1, MemorySpace>();
       }
     }
 
-    reader_storage.components.template copy_to_memory_space<MemorySpace>();
-    reader_storage.scalars.template copy_to_memory_space<MemorySpace>();
-
-    const auto *components =
-        reader_storage.components.template view<MemorySpace>();
-    const auto *scalars = reader_storage.scalars.template view<MemorySpace>();
+    components.template copy_to_memory_space<MemorySpace>();
+    const auto *component = components.template view<MemorySpace>();
 
     const SelectView<dim, Number, MemorySpace, HyperbolicSystem> system_views(
         *hyperbolic_system_);
@@ -412,7 +406,7 @@ namespace ryujin
         initial_i = initial_view.template read_tensor<T>(i);
 
       for (unsigned int k = 0; k < n_components; ++k) {
-        const auto [section, index] = components[k];
+        const auto &[section, index, scalar] = component[k];
         switch (section) {
         case Section::state:
           write(k, U_i[index]);
@@ -427,7 +421,7 @@ namespace ryujin
           write(k, initial_i[index]);
           break;
         default:
-          write(k, scalars[k].template read_entry<T>(i));
+          write(k, scalar.template read_entry<T>(i));
         }
       }
     };
@@ -457,9 +451,9 @@ namespace ryujin
       destinations.push_back(it.begin());
     }
 
-    ReaderStorage<MemorySpace> reader_storage;
+    Components<MemorySpace> reader_components("postprocessor_components");
     const auto read =
-        reader<MemorySpace>(selection, state_vector, reader_storage);
+        reader<MemorySpace>(selection, state_vector, reader_components);
     auto *const *data = destinations.data();
 
     loop<MemorySpace, Number>(
@@ -578,14 +572,15 @@ namespace ryujin
                            "individual points."));
 
     /* Every selected quantity is a value, thus components == quantities: */
-    ReaderStorage<selected_memory_space_t> reader_storage;
-    const auto read = reader<selected_memory_space_t>(
-        selection, state_vector, reader_storage);
+    using MemorySpace = selected_memory_space_t;
+    Components<MemorySpace> reader_components("postprocessor_components");
+    const auto read =
+        reader<MemorySpace>(selection, state_vector, reader_components);
     const auto n_components =
         static_cast<unsigned int>(selection.components.size());
 
     /* The points are scattered: run a scalar loop only. */
-    loop<selected_memory_space_t, Number>(
+    loop<MemorySpace, Number>(
         "postprocessor_extract_points",
         [=](auto /*sentinel*/, const unsigned int p) {
           auto *values_p = values + p * n_components;
