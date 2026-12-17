@@ -1,0 +1,12 @@
+cG rows, dG columns:
+  has vectorized rows: false
+  owned rows contain every dG degree of freedom once: true
+  scalar and vectorized access agree: true
+  ghost rows match after update_ghost_rows(): true
+  compress(add) preserves the sum of all entries: true
+dG rows, cG columns:
+  has vectorized rows: true
+  owned rows contain every dG degree of freedom once: true
+  scalar and vectorized access agree: true
+  ghost rows match after update_ghost_rows(): true
+  compress(add) preserves the sum of all entries: true
