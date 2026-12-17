@@ -440,20 +440,41 @@ namespace ryujin
     const unsigned int n_owned = offline_data.n_locally_owned();
 
     /*
-     * Extract all components in a single pass:
+     * Extract all components in a single pass. A dynamic state that is not
+     * stored in the finite element space of the ansatz (such as a
+     * continuous potential with a discontinuous ansatz) is not read row
+     * by row: we initialize the component from that vector and copy it.
      */
+
+    const auto &scalar_partitioner = offline_data.scalar_partitioner();
 
     std::vector<ScalarHostVector<Number>> components(
         selection.components.size());
     std::vector<Number *> destinations;
-    for (auto &it : components) {
-      it.reinit(offline_data.scalar_partitioner());
-      destinations.push_back(it.begin());
+    Selection row_selection;
+
+    for (unsigned int k = 0; k < components.size(); ++k) {
+      const auto [section, index] = selection.components[k];
+
+      if (Section(section) == Section::dynamic_state) {
+        const auto &vector = state_vector.dynamic_state[index];
+        copy_to_memory_space<MemorySpace>(vector);
+        const auto &source = vector.template deal_ii_vector<MemorySpace>();
+        if (source.size() != scalar_partitioner->size()) {
+          components[k].reinit(source, /*omit_zeroing_entries*/ true);
+          components[k].copy_locally_owned_data_from(source);
+          continue;
+        }
+      }
+
+      components[k].reinit(scalar_partitioner);
+      destinations.push_back(components[k].begin());
+      row_selection.components.push_back(selection.components[k]);
     }
 
     Components<MemorySpace> reader_components("postprocessor_components");
     const auto read =
-        reader<MemorySpace>(selection, state_vector, reader_components);
+        reader<MemorySpace>(row_selection, state_vector, reader_components);
     auto *const *data = destinations.data();
 
     loop<MemorySpace, Number>(
@@ -491,14 +512,19 @@ namespace ryujin
         continue;
       }
 
-      result.reinit(offline_data.scalar_partitioner());
+      result.reinit(scalar_partitioner);
       const auto *operands = &components[first];
 
       /* Only the operands are read at neighboring degrees of freedom: */
       const unsigned int n_operands =
           operation == Operation::vorticity ? dim : 1;
-      for (unsigned int d = 0; d < n_operands; ++d)
+      for (unsigned int d = 0; d < n_operands; ++d) {
+        Assert(operands[d].size() == scalar_partitioner->size(),
+               dealii::ExcMessage("Cannot postprocess a component that is "
+                                  "not stored in the finite element space "
+                                  "of the ansatz."));
         components[first + d].update_ghost_values();
+      }
 
       const auto body = [&](auto sentinel, unsigned int i) {
         using T = decltype(sentinel);

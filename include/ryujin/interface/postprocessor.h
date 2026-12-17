@@ -148,6 +148,10 @@ namespace ryujin
        * @note Only the locally owned range of the returned vectors is
        * populated: the ghost values are not updated. Postprocessed
        * quantities have their constrained degrees of freedom populated.
+       *
+       * @note A component of the dynamic state that is not stored in the
+       * finite element space of the ansatz is returned as a copy with the
+       * partitioner of that vector.
        */
       virtual std::vector<ScalarHostVector<Number>>
       extract(const Selection &selection,
