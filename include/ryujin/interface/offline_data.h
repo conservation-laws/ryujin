@@ -290,6 +290,25 @@ namespace ryujin
       ACCESSOR_READ_ONLY(sparsity_pattern)
 
       /**
+       * The collocation pattern: a rectangular sparsity pattern whose rows
+       * are degrees of freedom of the continuous ("cG") variant of the
+       * finite element space and whose columns are all degrees of freedom
+       * of the ansatz that are collocated with the degree of freedom of
+       * the row. The columns are in the local numbering of
+       * scalar_partitioner().
+       *
+       * The row partitioner, SparsityPattern::row_partitioner(), is
+       * minimal: its ghost range consists of all cG degrees of freedom
+       * that are collocated with at least one locally owned degree of
+       * freedom of the ansatz. Every locally owned degree of freedom of
+       * the ansatz thus shows up in exactly one row, and every row holds
+       * all of its collocated degrees of freedom.
+       *
+       * This pattern is only available with have_broken_ansatz().
+       */
+      ACCESSOR_READ_ONLY(collocation_pattern)
+
+      /**
        * The mass matrix. (SIMD storage, local numbering)
        */
       ACCESSOR_READ_ONLY(mass_matrix)
@@ -373,6 +392,8 @@ namespace ryujin
             std::make_unique<Mirrored<CouplingDescription *>>(
                 "offline_data_coupling_boundary_pairs");
         sparsity_pattern_ = std::make_unique<SparsityPattern<warp_size>>();
+        collocation_pattern_ = std::make_unique<
+            SparsityPattern<warp_size, PatternShape::rectangular>>();
         mass_matrix_ = std::make_unique<SparseMatrix<Number>>();
         mass_matrix_inverse_ = std::make_unique<SparseMatrix<Number>>();
         lumped_mass_matrix_ = std::make_unique<ScalarVector<Number>>();
@@ -411,6 +432,9 @@ namespace ryujin
       std::unique_ptr<Mirrored<CouplingDescription *>> coupling_boundary_pairs_;
 
       std::unique_ptr<SparsityPattern<warp_size>> sparsity_pattern_;
+
+      std::unique_ptr<SparsityPattern<warp_size, PatternShape::rectangular>>
+          collocation_pattern_;
 
       std::unique_ptr<SparseMatrix<Number>> mass_matrix_;
       std::unique_ptr<SparseMatrix<Number>> mass_matrix_inverse_;
