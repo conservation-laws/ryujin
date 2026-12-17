@@ -105,12 +105,10 @@ namespace ryujin
       struct Component {
         Section section;
         unsigned int index;
-        bool mapped;
       };
 
       Mirrored<Component *> components{"postprocessor_components"};
       Mirrored<VectorView<1, MemorySpace> *> scalars{"postprocessor_scalars"};
-      Mirrored<unsigned int *> maps{"postprocessor_maps"};
     };
 
     /**
@@ -327,26 +325,13 @@ namespace ryujin
     /*
      * Set up the components, and a view for every parabolic and registered
      * component, on the host, and copy them into arrays residing on the
-     * memory space.
-     *
-     * Such a component might be stored in the continuous finite
-     * element space while the hyperbolic system uses a discontinuous
-     * ansatz, or vice versa. For such a component we translate the
-     * OfflineData index map into the local numbering of the vector and
-     * read through it:
+     * memory space:
      */
 
-    const auto &offline_data = *offline_data_;
-    const auto &index_map = offline_data.have_discontinuous_ansatz()
-                                ? offline_data.dg_to_cg_index_map()
-                                : offline_data.cg_to_dg_index_map();
-
     const unsigned int n_components = selected.size();
-    const unsigned int n_maps = index_map.size();
 
     reader_storage.components.reinit(n_components);
     reader_storage.scalars.reinit(n_components);
-    reader_storage.maps.reinit(0);
 
     auto *host_components = reader_storage.components.view();
     auto *host_scalars = reader_storage.scalars.view();
@@ -380,7 +365,7 @@ namespace ryujin
     for (unsigned int k = 0; k < n_components; ++k) {
       const auto section = Section(selected[k].first);
       const auto index = selected[k].second;
-      host_components[k] = {section, index, false};
+      host_components[k] = {section, index};
 
       if (section == Section::dynamic_state || section == Section::registered) {
         const auto &vector = section == Section::dynamic_state
@@ -388,31 +373,15 @@ namespace ryujin
                                  : registered(index);
         copy_to_memory_space<MemorySpace>(vector);
         host_scalars[k] = vector.template view<1, MemorySpace>();
-
-        const auto &storage = vector.template deal_ii_vector<MemorySpace>();
-        if (storage.size() == offline_data.scalar_partitioner()->size())
-          continue;
-
-        storage.update_ghost_values();
-        const auto &partitioner = *storage.get_partitioner();
-
-        if (reader_storage.maps.size() == 0)
-          reader_storage.maps.reinit(n_maps * n_components);
-        auto *host_maps = reader_storage.maps.view() + n_maps * k;
-        for (unsigned int i = 0; i < n_maps; ++i)
-          host_maps[i] = partitioner.global_to_local(index_map[i]);
-        host_components[k].mapped = true;
       }
     }
 
     reader_storage.components.template copy_to_memory_space<MemorySpace>();
     reader_storage.scalars.template copy_to_memory_space<MemorySpace>();
-    reader_storage.maps.template copy_to_memory_space<MemorySpace>();
 
     const auto *components =
         reader_storage.components.template view<MemorySpace>();
     const auto *scalars = reader_storage.scalars.template view<MemorySpace>();
-    const auto *maps = reader_storage.maps.template view<MemorySpace>();
 
     const SelectView<dim, Number, MemorySpace, HyperbolicSystem> system_views(
         *hyperbolic_system_);
@@ -443,7 +412,7 @@ namespace ryujin
         initial_i = initial_view.template read_tensor<T>(i);
 
       for (unsigned int k = 0; k < n_components; ++k) {
-        const auto [section, index, mapped] = components[k];
+        const auto [section, index] = components[k];
         switch (section) {
         case Section::state:
           write(k, U_i[index]);
@@ -458,10 +427,7 @@ namespace ryujin
           write(k, initial_i[index]);
           break;
         default:
-          if (mapped)
-            write(k, scalars[k].template read_entry<T>(&maps[n_maps * k + i]));
-          else
-            write(k, scalars[k].template read_entry<T>(i));
+          write(k, scalars[k].template read_entry<T>(i));
         }
       }
     };

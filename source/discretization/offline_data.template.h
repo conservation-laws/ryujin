@@ -118,15 +118,11 @@ namespace ryujin
           dynamic_sparsity_pattern, problem_dimension, n_precomputed_values);
     }
     {
-      RYUJIN_SETUP_TIMER_SCOPE("offline data 1.4 topology - index maps");
-      create_index_maps();
-    }
-    {
-      RYUJIN_SETUP_TIMER_SCOPE("offline data 1.5 topology - matrix storage");
+      RYUJIN_SETUP_TIMER_SCOPE("offline data 1.4 topology - matrix storage");
       allocate_matrices();
     }
     {
-      RYUJIN_SETUP_TIMER_SCOPE("offline data 1.6 topology - coupling pairs");
+      RYUJIN_SETUP_TIMER_SCOPE("offline data 1.5 topology - coupling pairs");
       create_coupling_boundary_pairs();
     }
 
@@ -134,7 +130,7 @@ namespace ryujin
     level_lumped_mass_matrix_.clear();
     if (with_multigrid_data &&
         !discretization_->dof_handler().has_hp_capabilities()) {
-      RYUJIN_SETUP_TIMER_SCOPE("offline data 1.7 topology - multigrid data");
+      RYUJIN_SETUP_TIMER_SCOPE("offline data 1.6 topology - multigrid data");
       allocate_multigrid_data();
     }
   }
@@ -544,99 +540,6 @@ namespace ryujin
                                     this->scalar_partitioner_,
                                     /*symmetrize_ghost_range*/ true,
                                     TransferPolicy::implicit_transfers);
-  }
-
-
-  template <int structdim, int dim, typename Number>
-  void OfflineData<structdim, dim, Number>::create_index_maps()
-  {
-    RYUJIN_DEBUG_ANNOUNCE();
-
-    const auto &fe_collection_dg =
-        discretization_->dof_handler_dg().get_fe_collection();
-    const auto &fe_collection_cg =
-        discretization_->dof_handler_cg().get_fe_collection();
-    Assert(fe_collection_dg.size() == fe_collection_cg.size(),
-           dealii::ExcInternalError());
-
-    /*
-     * For every finite element of the (hp) collection, map the local dG
-     * indices to the local cG indices with the same unit support point:
-     */
-
-    std::vector<std::vector<unsigned int>> local_index_map(
-        fe_collection_dg.size());
-
-    for (unsigned int k = 0; k < fe_collection_dg.size(); ++k) {
-      const auto &support_dg = fe_collection_dg[k].get_unit_support_points();
-      const auto &support_cg = fe_collection_cg[k].get_unit_support_points();
-      Assert(support_dg.size() == support_cg.size(),
-             dealii::ExcInternalError());
-
-      for (const auto &point : support_dg) {
-        unsigned int j = 0;
-        while (j < support_cg.size() && point.distance(support_cg[j]) > 1.e-10)
-          ++j;
-        Assert(j < support_cg.size(),
-               dealii::ExcMessage(
-                   "The continuous and discontinuous finite elements do not "
-                   "share the same unit support points."));
-        local_index_map[k].push_back(j);
-      }
-    }
-
-    /*
-     * Translate the local maps into an index map over all locally owned dG
-     * degrees of freedom. All of them are located on exactly one locally
-     * owned cell, so we can run over the cells in parallel:
-     */
-
-    const auto &locally_owned_dg =
-        discretization_->dof_handler_dg().locally_owned_dofs();
-    const auto &locally_owned_cg =
-        discretization_->dof_handler_cg().locally_owned_dofs();
-
-    this->dg_to_cg_index_map_.resize(locally_owned_dg.n_elements());
-
-    struct Scratch {
-      std::vector<types::global_dof_index> indices_dg;
-      std::vector<types::global_dof_index> indices_cg;
-    };
-
-    const auto worker = [&](const auto &cell, Scratch &scratch) {
-      auto &[indices_dg, indices_cg] = scratch;
-
-      const auto &map = local_index_map[cell->active_fe_index()];
-      indices_dg.resize(map.size());
-      indices_cg.resize(map.size());
-      cell->as_dof_handler_iterator(discretization_->dof_handler_dg())
-          ->get_dof_indices(indices_dg);
-      cell->as_dof_handler_iterator(discretization_->dof_handler_cg())
-          ->get_dof_indices(indices_cg);
-
-      for (unsigned int i = 0; i < map.size(); ++i) {
-        const auto local_dg = locally_owned_dg.index_within_set(indices_dg[i]);
-        this->dg_to_cg_index_map_[local_dg] = indices_cg[map[i]];
-      }
-    };
-
-    WorkStream::for_each(colored_cell_chunks_, worker, Scratch());
-
-    /*
-     * Invert the map. Several dG degrees of freedom share a cG degree of
-     * freedom: we select the one with the largest index. Ghost cG degrees
-     * of freedom are skipped:
-     */
-
-    this->cg_to_dg_index_map_.resize(locally_owned_cg.n_elements());
-
-    for (unsigned int i = 0; i < this->dg_to_cg_index_map_.size(); ++i) {
-      const auto local_cg =
-          locally_owned_cg.index_within_set(this->dg_to_cg_index_map_[i]);
-      if (local_cg != dealii::numbers::invalid_dof_index)
-        this->cg_to_dg_index_map_[local_cg] =
-            locally_owned_dg.nth_index_in_set(i);
-    }
   }
 
 

@@ -16,7 +16,6 @@
 #include <array>
 #include <iomanip>
 #include <iostream>
-#include <set>
 #include <sstream>
 #include <string>
 
@@ -71,17 +70,6 @@ namespace
     if (periodic && std::abs(x[1] - 2.) < 1.e-10)
       x[1] = 0.;
     return x;
-  }
-
-  /* Print the number of distinct values of a distributed index map. */
-  void print_image_size(const std::string &name, const auto &index_map)
-  {
-    const std::vector<types::global_dof_index> local(index_map.begin(),
-                                                     index_map.end());
-    std::set<types::global_dof_index> image;
-    for (const auto &part : Utilities::MPI::all_gather(MPI_COMM_WORLD, local))
-      image.insert(part.begin(), part.end());
-    print(name, image.size());
   }
 } // namespace
 
@@ -243,11 +231,6 @@ void test(const std::string &name,
     coupling_form += g_values[pair[k].i] * h_values[pair[k].j];
   print("coupling_pairs", sum(pairs.size()));
   print("coupling_form", sum(coupling_form));
-
-  /* Index maps: */
-
-  print_image_size("dg_to_cg", offline_data.dg_to_cg_index_map());
-  print_image_size("cg_to_dg", offline_data.cg_to_dg_index_map());
 
   /* Multigrid data: the lumped mass is stored in single precision. */
 
