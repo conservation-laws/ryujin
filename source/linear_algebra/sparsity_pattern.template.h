@@ -333,6 +333,9 @@ namespace ryujin
         receive_targets_[p].first = ghost_targets[p].first;
       }
 
+      /* The buffer has to outlive the nonblocking sends below: */
+      std::vector<unsigned int> n_entries(ghost_targets.size());
+
       {
         /* Index into ghost targets: */
         unsigned int ghost_targets_index = 0;
@@ -350,9 +353,9 @@ namespace ryujin
           if (row_count == ghost_target.second) {
             receive_targets_[ghost_targets_index].second = index;
 
-            unsigned int n_entries = index - previous_index;
+            n_entries[ghost_targets_index] = index - previous_index;
             const int ierr = MPI_Isend(
-                &n_entries,
+                &n_entries[ghost_targets_index],
                 1,
                 dealii::Utilities::MPI::mpi_type_id_for_type<unsigned int>,
                 ghost_target.first,
