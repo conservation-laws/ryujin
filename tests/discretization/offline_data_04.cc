@@ -14,6 +14,8 @@
 #include <deal.II/base/tensor.h>
 
 #include <algorithm>
+#include <array>
+#include <cmath>
 #include <iostream>
 #include <map>
 #include <set>
@@ -49,9 +51,16 @@ void test(const std::string &ansatz, const unsigned int dofs_per_cell)
   const auto sparsity = offline_data.sparsity_pattern().view();
   const auto cij = offline_data.cij_matrix().view();
   const auto lumped = offline_data.lumped_mass_matrix().template view<1>();
-  const auto &dg_to_cg = offline_data.dg_to_cg_index_map();
 
-  using Index = types::global_dof_index;
+  /* Identify collocated degrees of freedom by their support point: */
+  using Index = std::array<long, dim>;
+  std::vector<Index> collocated;
+  for (const auto &point : offline_data.support_points()) {
+    Index index;
+    for (unsigned int d = 0; d < dim; ++d)
+      index[d] = std::lround(point[d] * 1.e8);
+    collocated.push_back(index);
+  }
 
   bool cell_local_stencil = true;
   double mass = 0.;
@@ -75,14 +84,14 @@ void test(const std::string &ansatz, const unsigned int dofs_per_cell)
       const Tensor<1, dim> c_ji = cij.read_transposed_tensor(i, c);
       sum += c_ij;
       symmetric_part = std::max(symmetric_part, (c_ij + c_ji).norm());
-      assembled[{dg_to_cg[i], dg_to_cg[js[c * stride]]}] += c_ij;
+      assembled[{collocated[i], collocated[js[c * stride]]}] += c_ij;
     }
     row_sum = std::max(row_sum, sum.norm());
   }
 
   std::set<Index> boundary;
   for (const auto &entry : offline_data.boundary_map())
-    boundary.insert(dg_to_cg[std::get<0>(entry)]);
+    boundary.insert(collocated[std::get<0>(entry)]);
 
   double assembled_symmetric_part = 0.;
   for (const auto &[pair, c_ij] : assembled) {

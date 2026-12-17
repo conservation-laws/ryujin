@@ -91,11 +91,6 @@ namespace
                                 double(offline_data.n_locally_relevant()),
                                 double(offline_data.n_export_indices())};
 
-    const auto &dg_to_cg = offline_data.dg_to_cg_index_map();
-    topology["dg_to_cg"].assign(dg_to_cg.begin(), dg_to_cg.end());
-    const auto &cg_to_dg = offline_data.cg_to_dg_index_map();
-    topology["cg_to_dg"].assign(cg_to_dg.begin(), cg_to_dg.end());
-
     const auto &boundary_indices = offline_data.boundary_indices();
     const auto *boundary_index = boundary_indices.view();
     topology["boundary indices"].assign(

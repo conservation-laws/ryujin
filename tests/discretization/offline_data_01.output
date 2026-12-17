@@ -25,8 +25,6 @@ cG Q1
   closure_1: 0.0000000000e+00
   coupling_pairs: 1.0400000000e+02
   coupling_form: 1.3620625000e+03
-  dg_to_cg: 1.5300000000e+02
-  cg_to_dg: 1.5300000000e+02
   level_0_size: 6.0000000000e+00
   level_0_mass: 2.0000000000e+00
   level_0_boundary_map: 1.0000000000e+01
@@ -70,8 +68,6 @@ cG Q2
   closure_1: 0.0000000000e+00
   coupling_pairs: 1.7600000000e+02
   coupling_form: 2.3320000000e+03
-  dg_to_cg: 1.5300000000e+02
-  cg_to_dg: 1.5300000000e+02
   level_0_size: 1.5000000000e+01
   level_0_mass: 2.0000000000e+00
   level_0_boundary_map: 1.6000000000e+01
@@ -111,8 +107,6 @@ cG Q3
   closure_1: 0.0000000000e+00
   coupling_pairs: 3.6000000000e+02
   coupling_form: 4.7964000000e+03
-  dg_to_cg: 3.2500000000e+02
-  cg_to_dg: 3.2500000000e+02
   level_0_size: 2.8000000000e+01
   level_0_mass: 2.0000000000e+00
   level_0_boundary_map: 2.2000000000e+01
@@ -151,8 +145,6 @@ cG Q1 periodic
   closure_1: 0.0000000000e+00
   coupling_pairs: 6.4000000000e+01
   coupling_form: 6.5312500000e+02
-  dg_to_cg: 1.5300000000e+02
-  cg_to_dg: 1.5300000000e+02
   level_0_size: 6.0000000000e+00
   level_0_mass: 2.0000000000e+00
   level_0_boundary_map: 6.0000000000e+00
@@ -196,8 +188,6 @@ cG Q1 hanging
   closure_1: 0.0000000000e+00
   coupling_pairs: 8.0000000000e+01
   coupling_form: 1.1138085938e+03
-  dg_to_cg: 1.0300000000e+02
-  cg_to_dg: 1.0300000000e+02
   level_0_size: 6.0000000000e+00
   level_0_mass: 2.0000000000e+00
   level_0_boundary_map: 1.0000000000e+01
@@ -241,8 +231,6 @@ cG Q2 hanging
   closure_1: 0.0000000000e+00
   coupling_pairs: 2.4800000000e+02
   coupling_form: 3.4744575195e+03
-  dg_to_cg: 3.7300000000e+02
-  cg_to_dg: 3.7300000000e+02
   level_0_size: 1.5000000000e+01
   level_0_mass: 2.0000000000e+00
   level_0_boundary_map: 1.6000000000e+01
@@ -285,8 +273,6 @@ cG Q1 hanging periodic
   closure_1: 0.0000000000e+00
   coupling_pairs: 4.8000000000e+01
   coupling_form: 5.2218750000e+02
-  dg_to_cg: 1.0300000000e+02
-  cg_to_dg: 1.0300000000e+02
   level_0_size: 6.0000000000e+00
   level_0_mass: 2.0000000000e+00
   level_0_boundary_map: 6.0000000000e+00
@@ -330,8 +316,6 @@ cG Q2 transformed
   closure_1: 0.0000000000e+00
   coupling_pairs: 3.2000000000e+02
   coupling_form: 4.6558933546e+03
-  dg_to_cg: 5.6100000000e+02
-  cg_to_dg: 5.6100000000e+02
   level_0_size: 1.5000000000e+01
   level_0_mass: 1.9909000000e+00
   level_0_boundary_map: 1.6000000000e+01
@@ -379,8 +363,6 @@ dG Q1
   closure_1: 0.0000000000e+00
   coupling_pairs: 1.9200000000e+02
   coupling_form: 2.4716875000e+03
-  dg_to_cg: 1.5300000000e+02
-  cg_to_dg: 1.5300000000e+02
   level_0_size: 8.0000000000e+00
   level_0_mass: 2.0000000000e+00
   level_0_boundary_map: 1.2000000000e+01
@@ -428,8 +410,6 @@ dG Q2
   closure_1: 0.0000000000e+00
   coupling_pairs: 2.1600000000e+02
   coupling_form: 2.8232500000e+03
-  dg_to_cg: 1.5300000000e+02
-  cg_to_dg: 1.5300000000e+02
   level_0_size: 1.8000000000e+01
   level_0_mass: 2.0000000000e+00
   level_0_boundary_map: 1.8000000000e+01
@@ -472,8 +452,6 @@ dG Q1 periodic
   closure_1: 0.0000000000e+00
   coupling_pairs: 1.2800000000e+02
   coupling_form: 1.4405000000e+03
-  dg_to_cg: 1.5300000000e+02
-  cg_to_dg: 1.5300000000e+02
   level_0_size: 8.0000000000e+00
   level_0_mass: 2.0000000000e+00
   level_0_boundary_map: 8.0000000000e+00
@@ -520,8 +498,6 @@ cG Q1 3D
   closure_2: 0.0000000000e+00
   coupling_pairs: 1.5920000000e+03
   coupling_form: 3.5371750000e+04
-  dg_to_cg: 2.2500000000e+02
-  cg_to_dg: 2.2500000000e+02
   level_0_size: 1.2000000000e+01
   level_0_mass: 2.0000000000e+00
   level_0_boundary_map: 3.2000000000e+01
@@ -564,8 +540,6 @@ cG Q2 3D hanging
   closure_2: 0.0000000000e+00
   coupling_pairs: 2.6720000000e+03
   coupling_form: 5.8064390625e+04
-  dg_to_cg: 1.4800000000e+02
-  cg_to_dg: 1.4800000000e+02
   level_0_size: 4.5000000000e+01
   level_0_mass: 2.0000000000e+00
   level_0_boundary_map: 7.8000000000e+01
@@ -604,8 +578,6 @@ cG Q1 3D transformed
   closure_2: 0.0000000000e+00
   coupling_pairs: 1.5920000000e+03
   coupling_form: 4.1827147050e+04
-  dg_to_cg: 2.2500000000e+02
-  cg_to_dg: 2.2500000000e+02
   level_0_size: 1.2000000000e+01
   level_0_mass: 2.1875000000e+00
   level_0_boundary_map: 3.2000000000e+01
@@ -645,8 +617,6 @@ cG Q1 large
   closure_1: 0.0000000000e+00
   coupling_pairs: 1.5440000000e+03
   coupling_form: 1.9971353271e+04
-  dg_to_cg: 3.3153000000e+04
-  cg_to_dg: 3.3153000000e+04
   level_0_size: 6.0000000000e+00
   level_0_mass: 2.0000000000e+00
   level_0_boundary_map: 1.0000000000e+01
@@ -710,8 +680,6 @@ dG Q1 large
   closure_1: 0.0000000000e+00
   coupling_pairs: 3.0720000000e+03
   coupling_form: 3.9679454834e+04
-  dg_to_cg: 3.3153000000e+04
-  cg_to_dg: 3.3153000000e+04
   level_0_size: 8.0000000000e+00
   level_0_mass: 2.0000000000e+00
   level_0_boundary_map: 1.2000000000e+01

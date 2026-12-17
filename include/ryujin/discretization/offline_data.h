@@ -183,7 +183,7 @@ namespace ryujin
     /**
      * Set up everything that does not depend on the mapping: numbering of
      * degrees of freedom, affine constraints, sparsity patterns,
-     * partitioners, index maps, coupling boundary pairs, and storage for
+     * partitioners, coupling boundary pairs, and storage for
      * matrices and multigrid data. Internally used in prepare().
      */
     void setup_topology(const unsigned int problem_dimension,
@@ -233,14 +233,6 @@ namespace ryujin
         const DynamicSparsityPattern &dynamic_sparsity_pattern,
         const unsigned int problem_dimension,
         const unsigned int n_precomputed_values);
-
-    /**
-     * Set up dg_to_cg_index_map() and cg_to_dg_index_map(). Internally
-     * used in prepare().
-     *
-     * @note This method populates various OfflineData internal data structures.
-     */
-    void create_index_maps();
 
     /**
      * Group the locally owned cells into colored chunks for thread-parallel

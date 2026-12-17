@@ -98,20 +98,19 @@ namespace ryujin
     enum class Operation : std::uint8_t { value, schlieren, vorticity };
 
     /**
-     * The arrays the kernel returned by reader() reads from.
+     * A component the kernel returned by reader() reads: its section and
+     * index, and a view of the scalar vector for a parabolic or registered
+     * component.
      */
     template <typename MemorySpace>
-    struct ReaderStorage {
-      struct Component {
-        Section section;
-        unsigned int index;
-        bool mapped;
-      };
-
-      Mirrored<Component *> components{"postprocessor_components"};
-      Mirrored<VectorView<1, MemorySpace> *> scalars{"postprocessor_scalars"};
-      Mirrored<unsigned int *> maps{"postprocessor_maps"};
+    struct Component {
+      Section section;
+      unsigned int index;
+      VectorView<1, MemorySpace> scalar;
     };
+
+    template <typename MemorySpace>
+    using Components = Mirrored<Component<MemorySpace> *>;
 
     /**
      * Returns a lambda kernel read(sentinel, i, write) that calls
@@ -122,13 +121,13 @@ namespace ryujin
      * @note The parts of the state vector that we need to read from are
      * made resident via copy_to_memory_space<>().
      *
-     * @note The kernel reads from arrays stored in @p reader_storage,
-     * which thus has to outlive the kernel.
+     * @note The kernel reads from the array @p components, which thus has
+     * to outlive the kernel.
      */
     template <typename MemorySpace>
     auto reader(const Selection &selection,
                 const StateVector<Number> &state_vector,
-                ReaderStorage<MemorySpace> &reader_storage) const;
+                Components<MemorySpace> &components) const;
 
     dealii::ObserverPointer<const Interface::OfflineData<dim, Number>>
         offline_data_;
@@ -280,7 +279,7 @@ namespace ryujin
   auto Postprocessor<Description, dim, Number>::reader(
       const Selection &selection,
       const StateVector<Number> &state_vector,
-      ReaderStorage<MemorySpace> &reader_storage) const
+      Components<MemorySpace> &components) const
   {
     const auto &selected = selection.components;
     const auto selects = [&](const Section section) {
@@ -325,31 +324,15 @@ namespace ryujin
     }
 
     /*
-     * Set up the components, and a view for every parabolic and registered
-     * component, on the host, and copy them into arrays residing on the
-     * memory space.
-     *
-     * Such a component might be stored in the continuous finite
-     * element space while the hyperbolic system uses a discontinuous
-     * ansatz, or vice versa. For such a component we translate the
-     * OfflineData index map into the local numbering of the vector and
-     * read through it:
+     * Set up the components, with a view for every parabolic and
+     * registered component, on the host, and copy them into an array
+     * residing on the memory space:
      */
 
-    const auto &offline_data = *offline_data_;
-    const auto &index_map = offline_data.have_discontinuous_ansatz()
-                                ? offline_data.dg_to_cg_index_map()
-                                : offline_data.cg_to_dg_index_map();
-
     const unsigned int n_components = selected.size();
-    const unsigned int n_maps = index_map.size();
 
-    reader_storage.components.reinit(n_components);
-    reader_storage.scalars.reinit(n_components);
-    reader_storage.maps.reinit(0);
-
-    auto *host_components = reader_storage.components.view();
-    auto *host_scalars = reader_storage.scalars.view();
+    components.reinit(n_components);
+    auto *host_components = components.view();
 
     /*
      * Return the registered quantity with the given index. The callback
@@ -380,39 +363,19 @@ namespace ryujin
     for (unsigned int k = 0; k < n_components; ++k) {
       const auto section = Section(selected[k].first);
       const auto index = selected[k].second;
-      host_components[k] = {section, index, false};
+      host_components[k] = {section, index, {}};
 
       if (section == Section::dynamic_state || section == Section::registered) {
         const auto &vector = section == Section::dynamic_state
                                  ? state_vector.dynamic_state[index]
                                  : registered(index);
         copy_to_memory_space<MemorySpace>(vector);
-        host_scalars[k] = vector.template view<1, MemorySpace>();
-
-        const auto &storage = vector.template deal_ii_vector<MemorySpace>();
-        if (storage.size() == offline_data.scalar_partitioner()->size())
-          continue;
-
-        storage.update_ghost_values();
-        const auto &partitioner = *storage.get_partitioner();
-
-        if (reader_storage.maps.size() == 0)
-          reader_storage.maps.reinit(n_maps * n_components);
-        auto *host_maps = reader_storage.maps.view() + n_maps * k;
-        for (unsigned int i = 0; i < n_maps; ++i)
-          host_maps[i] = partitioner.global_to_local(index_map[i]);
-        host_components[k].mapped = true;
+        host_components[k].scalar = vector.template view<1, MemorySpace>();
       }
     }
 
-    reader_storage.components.template copy_to_memory_space<MemorySpace>();
-    reader_storage.scalars.template copy_to_memory_space<MemorySpace>();
-    reader_storage.maps.template copy_to_memory_space<MemorySpace>();
-
-    const auto *components =
-        reader_storage.components.template view<MemorySpace>();
-    const auto *scalars = reader_storage.scalars.template view<MemorySpace>();
-    const auto *maps = reader_storage.maps.template view<MemorySpace>();
+    components.template copy_to_memory_space<MemorySpace>();
+    const auto *component = components.template view<MemorySpace>();
 
     const SelectView<dim, Number, MemorySpace, HyperbolicSystem> system_views(
         *hyperbolic_system_);
@@ -443,7 +406,7 @@ namespace ryujin
         initial_i = initial_view.template read_tensor<T>(i);
 
       for (unsigned int k = 0; k < n_components; ++k) {
-        const auto [section, index, mapped] = components[k];
+        const auto &[section, index, scalar] = component[k];
         switch (section) {
         case Section::state:
           write(k, U_i[index]);
@@ -458,10 +421,7 @@ namespace ryujin
           write(k, initial_i[index]);
           break;
         default:
-          if (mapped)
-            write(k, scalars[k].template read_entry<T>(&maps[n_maps * k + i]));
-          else
-            write(k, scalars[k].template read_entry<T>(i));
+          write(k, scalar.template read_entry<T>(i));
         }
       }
     };
@@ -480,20 +440,41 @@ namespace ryujin
     const unsigned int n_owned = offline_data.n_locally_owned();
 
     /*
-     * Extract all components in a single pass:
+     * Extract all components in a single pass. A dynamic state that is not
+     * stored in the finite element space of the ansatz (such as a
+     * continuous potential with a discontinuous ansatz) is not read row
+     * by row: we initialize the component from that vector and copy it.
      */
+
+    const auto &scalar_partitioner = offline_data.scalar_partitioner();
 
     std::vector<ScalarHostVector<Number>> components(
         selection.components.size());
     std::vector<Number *> destinations;
-    for (auto &it : components) {
-      it.reinit(offline_data.scalar_partitioner());
-      destinations.push_back(it.begin());
+    Selection row_selection;
+
+    for (unsigned int k = 0; k < components.size(); ++k) {
+      const auto [section, index] = selection.components[k];
+
+      if (Section(section) == Section::dynamic_state) {
+        const auto &vector = state_vector.dynamic_state[index];
+        copy_to_memory_space<MemorySpace>(vector);
+        const auto &source = vector.template deal_ii_vector<MemorySpace>();
+        if (source.size() != scalar_partitioner->size()) {
+          components[k].reinit(source, /*omit_zeroing_entries*/ true);
+          components[k].copy_locally_owned_data_from(source);
+          continue;
+        }
+      }
+
+      components[k].reinit(scalar_partitioner);
+      destinations.push_back(components[k].begin());
+      row_selection.components.push_back(selection.components[k]);
     }
 
-    ReaderStorage<MemorySpace> reader_storage;
+    Components<MemorySpace> reader_components("postprocessor_components");
     const auto read =
-        reader<MemorySpace>(selection, state_vector, reader_storage);
+        reader<MemorySpace>(row_selection, state_vector, reader_components);
     auto *const *data = destinations.data();
 
     loop<MemorySpace, Number>(
@@ -510,9 +491,6 @@ namespace ryujin
         0,
         n_internal,
         n_owned);
-
-    for (auto &it : components)
-      it.update_ghost_values();
 
     /*
      * Then postprocess extracted components:
@@ -534,8 +512,19 @@ namespace ryujin
         continue;
       }
 
-      result.reinit(offline_data.scalar_partitioner());
+      result.reinit(scalar_partitioner);
       const auto *operands = &components[first];
+
+      /* Only the operands are read at neighboring degrees of freedom: */
+      const unsigned int n_operands =
+          operation == Operation::vorticity ? dim : 1;
+      for (unsigned int d = 0; d < n_operands; ++d) {
+        Assert(operands[d].size() == scalar_partitioner->size(),
+               dealii::ExcMessage("Cannot postprocess a component that is "
+                                  "not stored in the finite element space "
+                                  "of the ansatz."));
+        components[first + d].update_ghost_values();
+      }
 
       const auto body = [&](auto sentinel, unsigned int i) {
         using T = decltype(sentinel);
@@ -587,7 +576,6 @@ namespace ryujin
           "postprocessor_postprocess", body, 0, n_internal, n_owned);
 
       offline_data.affine_constraints().distribute(result);
-      result.update_ghost_values();
     }
 
     return extracted;
@@ -612,14 +600,15 @@ namespace ryujin
                            "individual points."));
 
     /* Every selected quantity is a value, thus components == quantities: */
-    ReaderStorage<selected_memory_space_t> reader_storage;
-    const auto read = reader<selected_memory_space_t>(
-        selection, state_vector, reader_storage);
+    using MemorySpace = selected_memory_space_t;
+    Components<MemorySpace> reader_components("postprocessor_components");
+    const auto read =
+        reader<MemorySpace>(selection, state_vector, reader_components);
     const auto n_components =
         static_cast<unsigned int>(selection.components.size());
 
     /* The points are scattered: run a scalar loop only. */
-    loop<selected_memory_space_t, Number>(
+    loop<MemorySpace, Number>(
         "postprocessor_extract_points",
         [=](auto /*sentinel*/, const unsigned int p) {
           auto *values_p = values + p * n_components;

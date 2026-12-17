@@ -142,33 +142,6 @@ namespace ryujin
       ACCESSOR_READ_ONLY(have_broken_ansatz)
 
       /**
-       * An index map that assigns every locally owned degree of freedom of
-       * the discontinuous ("dG") variant of the selected finite element
-       * space (numbered consecutively within the locally owned range) the
-       * global index of the collocated degree of freedom of the continuous
-       * ("cG") variant. A cG vector is interpolated into the dG space by
-       * setting `dg(i) = cg(dg_to_cg_index_map()[i])`.
-       *
-       * @note For a discontinuous ansatz the numbering of the locally owned
-       * range coincides with the local numbering of scalar_partitioner().
-       */
-      ACCESSOR_READ_ONLY(dg_to_cg_index_map)
-
-      /**
-       * The inverse of dg_to_cg_index_map(): An index map that assigns
-       * every locally owned degree of freedom of the cG space (numbered
-       * consecutively within the locally owned range) the global index of
-       * one collocated degree of freedom of the dG space. The choice among
-       * the collocated degrees of freedom is arbitrary; the map thus
-       * restricts a continuous dG function to the cG space by setting
-       * `cg(i) = dg(cg_to_dg_index_map()[i])`.
-       *
-       * @note For a continuous ansatz the numbering of the locally owned
-       * range coincides with the local numbering of scalar_partitioner().
-       */
-      ACCESSOR_READ_ONLY(cg_to_dg_index_map)
-
-      /**
        * An AffineConstraints object storing constraints for the continuous
        * ("cG") variant of the selected finite element space in (deal.II
        * typical) global numbering.
@@ -412,9 +385,6 @@ namespace ryujin
       bool have_discontinuous_ansatz_ = false;
       bool have_face_coupling_ = false;
       bool have_broken_ansatz_ = false;
-
-      std::vector<dealii::types::global_dof_index> dg_to_cg_index_map_;
-      std::vector<dealii::types::global_dof_index> cg_to_dg_index_map_;
 
       std::unique_ptr<dealii::AffineConstraints<Number>> affine_constraints_cg_;
       std::unique_ptr<dealii::AffineConstraints<Number>> affine_constraints_dg_;
