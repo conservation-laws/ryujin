@@ -258,10 +258,12 @@ namespace ryujin
     };
 
     auto error_components = postprocessor_.extract(selection_, state_vector);
-    const auto analytic_components =
+    auto analytic_components =
         error_reference_ == ErrorReference::interpolant
             ? postprocessor_.extract(selection_, analytic)
             : std::vector<ScalarHostVector<Number>>();
+    for (auto &it : analytic_components)
+      it.update_ghost_values();
 
     /*
      * A zero vector: its difference to the exact solution is the

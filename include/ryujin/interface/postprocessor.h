@@ -74,8 +74,7 @@ namespace ryujin
       virtual ~Postprocessor() = default;
 
       /**
-       * A selection of quantities as returned by prepare(). Only the
-       * typed Postprocessor reads and writes its contents.
+       * A selection of quantities as returned by prepare().
        */
       class Selection
       {
@@ -146,9 +145,9 @@ namespace ryujin
        * quantity, in the order in which the quantities have been selected
        * in prepare().
        *
-       * @note The ghost values of the returned vectors are updated.
-       * Postprocessed quantities have their constrained degrees of freedom
-       * populated.
+       * @note Only the locally owned range of the returned vectors is
+       * populated: the ghost values are not updated. Postprocessed
+       * quantities have their constrained degrees of freedom populated.
        */
       virtual std::vector<ScalarHostVector<Number>>
       extract(const Selection &selection,

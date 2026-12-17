@@ -471,9 +471,6 @@ namespace ryujin
         n_internal,
         n_owned);
 
-    for (auto &it : components)
-      it.update_ghost_values();
-
     /*
      * Then postprocess extracted components:
      */
@@ -496,6 +493,12 @@ namespace ryujin
 
       result.reinit(offline_data.scalar_partitioner());
       const auto *operands = &components[first];
+
+      /* Only the operands are read at neighboring degrees of freedom: */
+      const unsigned int n_operands =
+          operation == Operation::vorticity ? dim : 1;
+      for (unsigned int d = 0; d < n_operands; ++d)
+        components[first + d].update_ghost_values();
 
       const auto body = [&](auto sentinel, unsigned int i) {
         using T = decltype(sentinel);
@@ -547,7 +550,6 @@ namespace ryujin
           "postprocessor_postprocess", body, 0, n_internal, n_owned);
 
       offline_data.affine_constraints().distribute(result);
-      result.update_ghost_values();
     }
 
     return extracted;
