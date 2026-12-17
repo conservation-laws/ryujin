@@ -30,7 +30,8 @@ namespace ryujin
             int warp_size,
             int simd_length,
             typename MemorySpace = dealii::MemorySpace::Host,
-            bool writable = true>
+            bool writable = true,
+            PatternShape shape = PatternShape::square>
   class SparseMatrixView;
 
   /**
@@ -49,14 +50,20 @@ namespace ryujin
    * that the access operators of this class read and write at once. The
    * warp size has to be an integer multiple of the SIMD length.
    *
+   * The template parameter @p shape is the PatternShape of the underlying
+   * SparsityPattern. Access to transposed entries is only available for a
+   * PatternShape::square matrix.
+   *
    * @ingroup LinearAlgebra
    */
   template <typename Number,
             int n_comp = 1,
             int warp_size = ryujin::warp_size,
-            int simd_length = dealii::VectorizedArray<Number>::size()>
-  class SparseMatrix : public MirroredResidency<
-                           SparseMatrix<Number, n_comp, warp_size, simd_length>>
+            int simd_length = dealii::VectorizedArray<Number>::size(),
+            PatternShape shape = PatternShape::square>
+  class SparseMatrix
+      : public MirroredResidency<
+            SparseMatrix<Number, n_comp, warp_size, simd_length, shape>>
   {
   public:
     static_assert(warp_size % simd_length == 0,
@@ -76,7 +83,7 @@ namespace ryujin
     /**
      * Constructor taking a SIMD sparsity pattern as an argument.
      */
-    SparseMatrix(const SparsityPattern<warp_size> &sparsity,
+    SparseMatrix(const SparsityPattern<warp_size, shape> &sparsity,
                  const TransferPolicy transfer_policy =
                      TransferPolicy::explicit_transfers);
 
@@ -94,7 +101,7 @@ namespace ryujin
      * only, TransferPolicy::implicit_transfers_default_resident is not an
      * admissible @p transfer_policy for this function.
      */
-    void reinit(const SparsityPattern<warp_size> &sparsity,
+    void reinit(const SparsityPattern<warp_size, shape> &sparsity,
                 const TransferPolicy transfer_policy =
                     TransferPolicy::explicit_transfers);
 
@@ -125,7 +132,13 @@ namespace ryujin
      * (TransferPolicy::implicit_transfers).
      */
     template <typename MemorySpace = dealii::MemorySpace::Host>
-    SparseMatrixView<Number, n_comp, warp_size, simd_length, MemorySpace, true>
+    SparseMatrixView<Number,
+                     n_comp,
+                     warp_size,
+                     simd_length,
+                     MemorySpace,
+                     true,
+                     shape>
     view();
 
     /**
@@ -136,7 +149,13 @@ namespace ryujin
      * copy_to_memory_space() (TransferPolicy::implicit_transfers).
      */
     template <typename MemorySpace = dealii::MemorySpace::Host>
-    SparseMatrixView<Number, n_comp, warp_size, simd_length, MemorySpace, false>
+    SparseMatrixView<Number,
+                     n_comp,
+                     warp_size,
+                     simd_length,
+                     MemorySpace,
+                     false,
+                     shape>
     view() const;
 
     /*
@@ -191,7 +210,7 @@ namespace ryujin
      */
     //@{
 
-    const SparsityPattern<warp_size> *sparsity_pattern_ =
+    const SparsityPattern<warp_size, shape> *sparsity_pattern_ =
         nullptr; // FIXME shared_ptr
 
     /*
@@ -232,9 +251,9 @@ namespace ryujin
 
 
     friend class MirroredResidency<
-        SparseMatrix<Number, n_comp, warp_size, simd_length>>;
+        SparseMatrix<Number, n_comp, warp_size, simd_length, shape>>;
 
-    template <typename, int, int, int, typename, bool>
+    template <typename, int, int, int, typename, bool, PatternShape>
     friend class SparseMatrixView;
 
     //@}
@@ -260,7 +279,8 @@ namespace ryujin
             int warp_size,
             int simd_length,
             typename MemorySpace,
-            bool writable>
+            bool writable,
+            PatternShape shape>
   class SparseMatrixView
   {
   public:
@@ -275,12 +295,13 @@ namespace ryujin
 
     SparseMatrixView() = default;
 
-    SparseMatrixView(
-        SparseMatrix<Number, n_comp, warp_size, simd_length> &sparse_matrix)
+    SparseMatrixView(SparseMatrix<Number, n_comp, warp_size, simd_length, shape>
+                         &sparse_matrix)
       requires(writable);
 
-    SparseMatrixView(const SparseMatrix<Number, n_comp, warp_size, simd_length>
-                         &sparse_matrix)
+    SparseMatrixView(
+        const SparseMatrix<Number, n_comp, warp_size, simd_length, shape>
+            &sparse_matrix)
       requires(!writable);
 
     /**
@@ -292,13 +313,13 @@ namespace ryujin
      * constructor.
      */
     template <bool other_writable>
-    DEAL_II_HOST_DEVICE
-    SparseMatrixView(const SparseMatrixView<Number,
-                                            n_comp,
-                                            warp_size,
-                                            simd_length,
-                                            MemorySpace,
-                                            other_writable> &other)
+    DEAL_II_HOST_DEVICE SparseMatrixView(const SparseMatrixView<Number,
+                                                                n_comp,
+                                                                warp_size,
+                                                                simd_length,
+                                                                MemorySpace,
+                                                                other_writable,
+                                                                shape> &other)
       requires(!writable && other_writable);
 
     template <typename SparseMatrix>
@@ -363,7 +384,8 @@ namespace ryujin
      */
     template <typename Number2 = Number>
     DEAL_II_HOST_DEVICE Number2 read_transposed_entry(
-        const unsigned int row, const unsigned int column_index) const;
+        const unsigned int row, const unsigned int column_index) const
+      requires(shape == PatternShape::square);
 
     /**
      * Return the transposed tensor-valued entry indexed by @p row and
@@ -379,7 +401,8 @@ namespace ryujin
     template <typename Number2 = Number,
               typename Tensor = dealii::Tensor<1, n_comp, Number2>>
     DEAL_II_HOST_DEVICE Tensor read_transposed_tensor(
-        const unsigned int row, const unsigned int column_index) const;
+        const unsigned int row, const unsigned int column_index) const
+      requires(shape == PatternShape::square);
 
     /* Write scalar or tensor entry: */
 
@@ -475,14 +498,14 @@ namespace ryujin
      */
     //@{
 
-    using SM = SparseMatrix<Number, n_comp, warp_size, simd_length>;
+    using SM = SparseMatrix<Number, n_comp, warp_size, simd_length, shape>;
     std::conditional_t<writable, SM *, const SM *> sparse_matrix_;
 
-    SparsityPatternView<warp_size, MemorySpace> sparsity_pattern_;
+    SparsityPatternView<warp_size, MemorySpace, shape> sparsity_pattern_;
 
     Number *data_;
 
-    template <typename, int, int, int, typename, bool>
+    template <typename, int, int, int, typename, bool, PatternShape>
     friend class SparseMatrixView;
 
     //@}
@@ -557,18 +580,27 @@ namespace ryujin
    */
 
 
-  template <typename Number, int n_components, int warp_size, int simd_length>
-  SparseMatrix<Number, n_components, warp_size, simd_length>::SparseMatrix(
-      const SparsityPattern<warp_size> &sparsity,
-      const TransferPolicy transfer_policy)
+  template <typename Number,
+            int n_components,
+            int warp_size,
+            int simd_length,
+            PatternShape shape>
+  SparseMatrix<Number, n_components, warp_size, simd_length, shape>::
+      SparseMatrix(const SparsityPattern<warp_size, shape> &sparsity,
+                   const TransferPolicy transfer_policy)
   {
     reinit(sparsity, transfer_policy);
   }
 
 
-  template <typename Number, int n_components, int warp_size, int simd_length>
-  void SparseMatrix<Number, n_components, warp_size, simd_length>::reinit(
-      const SparsityPattern<warp_size> &sparsity,
+  template <typename Number,
+            int n_components,
+            int warp_size,
+            int simd_length,
+            PatternShape shape>
+  void
+  SparseMatrix<Number, n_components, warp_size, simd_length, shape>::reinit(
+      const SparsityPattern<warp_size, shape> &sparsity,
       const TransferPolicy transfer_policy)
   {
     /*
@@ -614,18 +646,33 @@ namespace ryujin
   }
 
 
-  template <typename Number, int n_components, int warp_size, int simd_length>
-  void SparseMatrix<Number, n_components, warp_size, simd_length>::zero_out()
+  template <typename Number,
+            int n_components,
+            int warp_size,
+            int simd_length,
+            PatternShape shape>
+  void
+  SparseMatrix<Number, n_components, warp_size, simd_length, shape>::zero_out()
   {
     this->template prepare_write_access<dealii::MemorySpace::Host>();
     std::fill_n(data_.data(), data_.size(), Number(0.));
   }
 
 
-  template <typename Number, int n_comp, int warp_size, int simd_length>
+  template <typename Number,
+            int n_comp,
+            int warp_size,
+            int simd_length,
+            PatternShape shape>
   template <typename MemorySpace>
-  SparseMatrixView<Number, n_comp, warp_size, simd_length, MemorySpace, true>
-  SparseMatrix<Number, n_comp, warp_size, simd_length>::view()
+  SparseMatrixView<Number,
+                   n_comp,
+                   warp_size,
+                   simd_length,
+                   MemorySpace,
+                   true,
+                   shape>
+  SparseMatrix<Number, n_comp, warp_size, simd_length, shape>::view()
   {
     this->template prepare_write_access<MemorySpace>();
 
@@ -634,14 +681,25 @@ namespace ryujin
                             warp_size,
                             simd_length,
                             MemorySpace,
-                            true>(*this);
+                            true,
+                            shape>(*this);
   }
 
 
-  template <typename Number, int n_comp, int warp_size, int simd_length>
+  template <typename Number,
+            int n_comp,
+            int warp_size,
+            int simd_length,
+            PatternShape shape>
   template <typename MemorySpace>
-  SparseMatrixView<Number, n_comp, warp_size, simd_length, MemorySpace, false>
-  SparseMatrix<Number, n_comp, warp_size, simd_length>::view() const
+  SparseMatrixView<Number,
+                   n_comp,
+                   warp_size,
+                   simd_length,
+                   MemorySpace,
+                   false,
+                   shape>
+  SparseMatrix<Number, n_comp, warp_size, simd_length, shape>::view() const
   {
     this->template prepare_read_access<MemorySpace>();
 
@@ -650,41 +708,57 @@ namespace ryujin
                             warp_size,
                             simd_length,
                             MemorySpace,
-                            false>(*this);
+                            false,
+                            shape>(*this);
   }
 
 
-  template <typename Number, int n_components, int warp_size, int simd_length>
+  template <typename Number,
+            int n_components,
+            int warp_size,
+            int simd_length,
+            PatternShape shape>
   template <typename MemorySpace>
-  void
-  SparseMatrix<Number, n_components, warp_size, simd_length>::allocate_storage()
-      const
+  void SparseMatrix<Number, n_components, warp_size, simd_length, shape>::
+      allocate_storage() const
   {
     data_.template allocate<MemorySpace>();
   }
 
 
-  template <typename Number, int n_components, int warp_size, int simd_length>
+  template <typename Number,
+            int n_components,
+            int warp_size,
+            int simd_length,
+            PatternShape shape>
   template <typename To, typename From>
-  void SparseMatrix<Number, n_components, warp_size, simd_length>::
+  void SparseMatrix<Number, n_components, warp_size, simd_length, shape>::
       deep_copy_storage() const
   {
     data_.template deep_copy<To, From>();
   }
 
 
-  template <typename Number, int n_components, int warp_size, int simd_length>
+  template <typename Number,
+            int n_components,
+            int warp_size,
+            int simd_length,
+            PatternShape shape>
   template <typename MemorySpace>
-  void SparseMatrix<Number, n_components, warp_size, simd_length>::
+  void SparseMatrix<Number, n_components, warp_size, simd_length, shape>::
       deallocate_storage()
   {
     data_.template deallocate<MemorySpace>();
   }
 
 
-  template <typename Number, int n_components, int warp_size, int simd_length>
+  template <typename Number,
+            int n_components,
+            int warp_size,
+            int simd_length,
+            PatternShape shape>
   template <typename MemorySpace>
-  void SparseMatrix<Number, n_components, warp_size, simd_length>::
+  void SparseMatrix<Number, n_components, warp_size, simd_length, shape>::
       zero_out_ghost_rows_on_memory_space()
   {
     using HostSpace = dealii::MemorySpace::Host;
@@ -706,9 +780,13 @@ namespace ryujin
   }
 
 
-  template <typename Number, int n_components, int warp_size, int simd_length>
+  template <typename Number,
+            int n_components,
+            int warp_size,
+            int simd_length,
+            PatternShape shape>
   template <typename MemorySpace>
-  void SparseMatrix<Number, n_components, warp_size, simd_length>::
+  void SparseMatrix<Number, n_components, warp_size, simd_length, shape>::
       populate_exchange_buffer_on_memory_space()
   {
     const auto sparsity_view = sparsity_pattern_->template view<MemorySpace>();
@@ -738,9 +816,13 @@ namespace ryujin
   }
 
 
-  template <typename Number, int n_components, int warp_size, int simd_length>
+  template <typename Number,
+            int n_components,
+            int warp_size,
+            int simd_length,
+            PatternShape shape>
   template <typename MemorySpace>
-  void SparseMatrix<Number, n_components, warp_size, simd_length>::
+  void SparseMatrix<Number, n_components, warp_size, simd_length, shape>::
       update_ghost_rows_on_memory_space()
   {
     using HostSpace = dealii::MemorySpace::Host;
@@ -803,14 +885,14 @@ namespace ryujin
                 << " size = " << receive_size << std::endl;
 #endif
 
-      const int ierr =
-          MPI_Irecv(receive_pointer + receive_offset,
-                    receive_size,
-                    dealii::Utilities::MPI::mpi_type_id_for_type<Number>,
-                    receive_targets[p].first,
-                    mpi_tag,
-                    sparsity_pattern_->partitioner()->get_mpi_communicator(),
-                    &requests[p]);
+      const int ierr = MPI_Irecv(
+          receive_pointer + receive_offset,
+          receive_size,
+          dealii::Utilities::MPI::mpi_type_id_for_type<Number>,
+          receive_targets[p].first,
+          mpi_tag,
+          sparsity_pattern_->row_partitioner()->get_mpi_communicator(),
+          &requests[p]);
       AssertThrowMPI(ierr);
     }
 
@@ -838,14 +920,14 @@ namespace ryujin
                 << std::endl;
 #endif
 
-      const int ierr =
-          MPI_Isend(send_pointer + send_offset,
-                    send_size,
-                    dealii::Utilities::MPI::mpi_type_id_for_type<Number>,
-                    send_targets[p].first,
-                    mpi_tag,
-                    sparsity_pattern_->partitioner()->get_mpi_communicator(),
-                    &requests[receive_targets.size() + p]);
+      const int ierr = MPI_Isend(
+          send_pointer + send_offset,
+          send_size,
+          dealii::Utilities::MPI::mpi_type_id_for_type<Number>,
+          send_targets[p].first,
+          mpi_tag,
+          sparsity_pattern_->row_partitioner()->get_mpi_communicator(),
+          &requests[receive_targets.size() + p]);
       AssertThrowMPI(ierr);
     }
 
@@ -870,9 +952,13 @@ namespace ryujin
   }
 
 
-  template <typename Number, int n_components, int warp_size, int simd_length>
+  template <typename Number,
+            int n_components,
+            int warp_size,
+            int simd_length,
+            PatternShape shape>
   template <typename MemorySpace>
-  void SparseMatrix<Number, n_components, warp_size, simd_length>::
+  void SparseMatrix<Number, n_components, warp_size, simd_length, shape>::
       compress_on_memory_space(dealii::VectorOperation::values operation
                                [[maybe_unused]])
   {
@@ -926,14 +1012,14 @@ namespace ryujin
                 << " size = " << receive_size << std::endl;
 #endif
 
-      const int ierr =
-          MPI_Irecv(exchange_buffer_.view() + receive_offset,
-                    receive_size,
-                    dealii::Utilities::MPI::mpi_type_id_for_type<Number>,
-                    send_targets[p].first,
-                    mpi_tag,
-                    sparsity_pattern_->partitioner()->get_mpi_communicator(),
-                    &requests[p]);
+      const int ierr = MPI_Irecv(
+          exchange_buffer_.view() + receive_offset,
+          receive_size,
+          dealii::Utilities::MPI::mpi_type_id_for_type<Number>,
+          send_targets[p].first,
+          mpi_tag,
+          sparsity_pattern_->row_partitioner()->get_mpi_communicator(),
+          &requests[p]);
       AssertThrowMPI(ierr);
     }
 
@@ -959,14 +1045,14 @@ namespace ryujin
                 << " size = " << send_size << std::endl;
 #endif
 
-      const int ierr =
-          MPI_Isend(data_.data() + ghost_offset + send_offset,
-                    send_size,
-                    dealii::Utilities::MPI::mpi_type_id_for_type<Number>,
-                    receive_targets[p].first,
-                    mpi_tag,
-                    sparsity_pattern_->partitioner()->get_mpi_communicator(),
-                    &requests[send_targets.size() + p]);
+      const int ierr = MPI_Isend(
+          data_.data() + ghost_offset + send_offset,
+          send_size,
+          dealii::Utilities::MPI::mpi_type_id_for_type<Number>,
+          receive_targets[p].first,
+          mpi_tag,
+          sparsity_pattern_->row_partitioner()->get_mpi_communicator(),
+          &requests[send_targets.size() + p]);
       AssertThrowMPI(ierr);
     }
 
@@ -1002,15 +1088,18 @@ namespace ryujin
             int warp_size,
             int simd_length,
             typename MemorySpace,
-            bool writable>
+            bool writable,
+            PatternShape shape>
   SparseMatrixView<Number,
                    n_comp,
                    warp_size,
                    simd_length,
                    MemorySpace,
-                   writable>::
+                   writable,
+                   shape>::
       SparseMatrixView(
-          SparseMatrix<Number, n_comp, warp_size, simd_length> &sparse_matrix)
+          SparseMatrix<Number, n_comp, warp_size, simd_length, shape>
+              &sparse_matrix)
     requires(writable)
   {
     reinit(sparse_matrix);
@@ -1022,15 +1111,17 @@ namespace ryujin
             int warp_size,
             int simd_length,
             typename MemorySpace,
-            bool writable>
+            bool writable,
+            PatternShape shape>
   SparseMatrixView<Number,
                    n_comp,
                    warp_size,
                    simd_length,
                    MemorySpace,
-                   writable>::
+                   writable,
+                   shape>::
       SparseMatrixView(
-          const SparseMatrix<Number, n_comp, warp_size, simd_length>
+          const SparseMatrix<Number, n_comp, warp_size, simd_length, shape>
               &sparse_matrix)
     requires(!writable)
   {
@@ -1043,7 +1134,8 @@ namespace ryujin
             int warp_size,
             int simd_length,
             typename MemorySpace,
-            bool writable>
+            bool writable,
+            PatternShape shape>
   template <bool other_writable>
   DEAL_II_HOST_DEVICE SparseMatrixView<
       Number,
@@ -1051,12 +1143,14 @@ namespace ryujin
       warp_size,
       simd_length,
       MemorySpace,
-      writable>::SparseMatrixView(const SparseMatrixView<Number,
-                                                         n_comp,
-                                                         warp_size,
-                                                         simd_length,
-                                                         MemorySpace,
-                                                         other_writable> &other)
+      writable,
+      shape>::SparseMatrixView(const SparseMatrixView<Number,
+                                                      n_comp,
+                                                      warp_size,
+                                                      simd_length,
+                                                      MemorySpace,
+                                                      other_writable,
+                                                      shape> &other)
     requires(!writable && other_writable)
       : sparse_matrix_(other.sparse_matrix_)
       , sparsity_pattern_(other.sparsity_pattern_)
@@ -1070,14 +1164,16 @@ namespace ryujin
             int warp_size,
             int simd_length,
             typename MemorySpace,
-            bool writable>
+            bool writable,
+            PatternShape shape>
   template <typename SparseMatrix>
   void SparseMatrixView<Number,
                         n_comp,
                         warp_size,
                         simd_length,
                         MemorySpace,
-                        writable>::reinit(SparseMatrix &sparse_matrix)
+                        writable,
+                        shape>::reinit(SparseMatrix &sparse_matrix)
     requires(writable != std::is_const_v<SparseMatrix>)
   {
     using HostSpace = dealii::MemorySpace::Host;
@@ -1101,7 +1197,8 @@ namespace ryujin
             int warp_size,
             int simd_length,
             typename MemorySpace,
-            bool writable>
+            bool writable,
+            PatternShape shape>
   template <typename Number2>
   DEAL_II_HOST_DEVICE_ALWAYS_INLINE Number2
   SparseMatrixView<Number,
@@ -1109,8 +1206,9 @@ namespace ryujin
                    warp_size,
                    simd_length,
                    MemorySpace,
-                   writable>::read_entry(const unsigned int row,
-                                         const unsigned int column_index) const
+                   writable,
+                   shape>::read_entry(const unsigned int row,
+                                      const unsigned int column_index) const
   {
     static_assert(
         n_comp == 1,
@@ -1126,7 +1224,8 @@ namespace ryujin
             int warp_size,
             int simd_length,
             typename MemorySpace,
-            bool writable>
+            bool writable,
+            PatternShape shape>
   template <typename Number2, typename Tensor>
   DEAL_II_HOST_DEVICE_ALWAYS_INLINE Tensor
   SparseMatrixView<Number,
@@ -1134,8 +1233,9 @@ namespace ryujin
                    warp_size,
                    simd_length,
                    MemorySpace,
-                   writable>::read_tensor(const unsigned int row,
-                                          const unsigned int column_index) const
+                   writable,
+                   shape>::read_tensor(const unsigned int row,
+                                       const unsigned int column_index) const
   {
     static_assert(std::is_same_v<Number2, typename Tensor::value_type>,
                   "type mismatch");
@@ -1187,7 +1287,8 @@ namespace ryujin
             int warp_size,
             int simd_length,
             typename MemorySpace,
-            bool writable>
+            bool writable,
+            PatternShape shape>
   template <typename Number2>
   DEAL_II_HOST_DEVICE_ALWAYS_INLINE Number2
   SparseMatrixView<Number,
@@ -1195,9 +1296,11 @@ namespace ryujin
                    warp_size,
                    simd_length,
                    MemorySpace,
-                   writable>::read_transposed_entry(const unsigned int row,
-                                                    const unsigned int
-                                                        column_index) const
+                   writable,
+                   shape>::read_transposed_entry(const unsigned int row,
+                                                 const unsigned int
+                                                     column_index) const
+    requires(shape == PatternShape::square)
   {
     static_assert(
         n_comp == 1,
@@ -1213,7 +1316,8 @@ namespace ryujin
             int warp_size,
             int simd_length,
             typename MemorySpace,
-            bool writable>
+            bool writable,
+            PatternShape shape>
   template <typename Number2, typename Tensor>
   DEAL_II_HOST_DEVICE_ALWAYS_INLINE Tensor
   SparseMatrixView<Number,
@@ -1221,9 +1325,11 @@ namespace ryujin
                    warp_size,
                    simd_length,
                    MemorySpace,
-                   writable>::read_transposed_tensor(const unsigned int row,
-                                                     const unsigned int
-                                                         column_index) const
+                   writable,
+                   shape>::read_transposed_tensor(const unsigned int row,
+                                                  const unsigned int
+                                                      column_index) const
+    requires(shape == PatternShape::square)
   {
     static_assert(std::is_same_v<Number2, typename Tensor::value_type>,
                   "type mismatch");
@@ -1282,7 +1388,8 @@ namespace ryujin
             int warp_size,
             int simd_length,
             typename MemorySpace,
-            bool writable>
+            bool writable,
+            PatternShape shape>
   template <typename Number2>
   DEAL_II_HOST_DEVICE_ALWAYS_INLINE void
   SparseMatrixView<Number,
@@ -1290,10 +1397,11 @@ namespace ryujin
                    warp_size,
                    simd_length,
                    MemorySpace,
-                   writable>::write_entry(const Number2 entry,
-                                          const unsigned int row,
-                                          const unsigned int column_index,
-                                          const bool do_streaming_store) const
+                   writable,
+                   shape>::write_entry(const Number2 entry,
+                                       const unsigned int row,
+                                       const unsigned int column_index,
+                                       const bool do_streaming_store) const
     requires(writable)
   {
     static_assert(
@@ -1315,7 +1423,8 @@ namespace ryujin
             int warp_size,
             int simd_length,
             typename MemorySpace,
-            bool writable>
+            bool writable,
+            PatternShape shape>
   template <typename Number2, typename Tensor>
   DEAL_II_HOST_DEVICE_ALWAYS_INLINE void
   SparseMatrixView<Number,
@@ -1323,10 +1432,11 @@ namespace ryujin
                    warp_size,
                    simd_length,
                    MemorySpace,
-                   writable>::write_tensor(const Tensor &tensor,
-                                           const unsigned int row,
-                                           const unsigned int column_index,
-                                           const bool do_streaming_store) const
+                   writable,
+                   shape>::write_tensor(const Tensor &tensor,
+                                        const unsigned int row,
+                                        const unsigned int column_index,
+                                        const bool do_streaming_store) const
     requires(writable)
   {
     AssertIndexRange(row, sparsity_pattern_.n_rows());
@@ -1376,7 +1486,8 @@ namespace ryujin
             int warp_size,
             int simd_length,
             typename MemorySpace,
-            bool writable>
+            bool writable,
+            PatternShape shape>
   template <typename Number2>
   DEAL_II_HOST_DEVICE_ALWAYS_INLINE void
   SparseMatrixView<Number,
@@ -1384,9 +1495,10 @@ namespace ryujin
                    warp_size,
                    simd_length,
                    MemorySpace,
-                   writable>::add_entry(const Number2 entry,
-                                        const unsigned int row,
-                                        const unsigned int column_index) const
+                   writable,
+                   shape>::add_entry(const Number2 entry,
+                                     const unsigned int row,
+                                     const unsigned int column_index) const
     requires(writable)
   {
     static_assert(
@@ -1408,7 +1520,8 @@ namespace ryujin
             int warp_size,
             int simd_length,
             typename MemorySpace,
-            bool writable>
+            bool writable,
+            PatternShape shape>
   template <typename Number2, typename Tensor>
   DEAL_II_HOST_DEVICE_ALWAYS_INLINE void
   SparseMatrixView<Number,
@@ -1416,9 +1529,10 @@ namespace ryujin
                    warp_size,
                    simd_length,
                    MemorySpace,
-                   writable>::add_tensor(const Tensor &tensor,
-                                         const unsigned int row,
-                                         const unsigned int column_index) const
+                   writable,
+                   shape>::add_tensor(const Tensor &tensor,
+                                      const unsigned int row,
+                                      const unsigned int column_index) const
     requires(writable)
   {
     AssertIndexRange(row, sparsity_pattern_.n_rows());
@@ -1469,13 +1583,15 @@ namespace ryujin
             int warp_size,
             int simd_length,
             typename MemorySpace,
-            bool writable>
+            bool writable,
+            PatternShape shape>
   void SparseMatrixView<Number,
                         n_comp,
                         warp_size,
                         simd_length,
                         MemorySpace,
-                        writable>::zero_out_ghost_rows() const
+                        writable,
+                        shape>::zero_out_ghost_rows() const
     requires(writable)
   {
     using HostSpace = dealii::MemorySpace::Host;
@@ -1497,13 +1613,15 @@ namespace ryujin
             int warp_size,
             int simd_length,
             typename MemorySpace,
-            bool writable>
+            bool writable,
+            PatternShape shape>
   void SparseMatrixView<Number,
                         n_comp,
                         warp_size,
                         simd_length,
                         MemorySpace,
-                        writable>::update_ghost_rows() const
+                        writable,
+                        shape>::update_ghost_rows() const
     requires(writable)
   {
     using HostSpace = dealii::MemorySpace::Host;
@@ -1525,14 +1643,17 @@ namespace ryujin
             int warp_size,
             int simd_length,
             typename MemorySpace,
-            bool writable>
-  void SparseMatrixView<Number,
-                        n_comp,
-                        warp_size,
-                        simd_length,
-                        MemorySpace,
-                        writable>::compress(dealii::VectorOperation::values
-                                                operation) const
+            bool writable,
+            PatternShape shape>
+  void
+  SparseMatrixView<Number,
+                   n_comp,
+                   warp_size,
+                   simd_length,
+                   MemorySpace,
+                   writable,
+                   shape>::compress(dealii::VectorOperation::values operation)
+      const
     requires(writable)
   {
     using HostSpace = dealii::MemorySpace::Host;

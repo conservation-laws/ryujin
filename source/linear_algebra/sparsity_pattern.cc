@@ -100,10 +100,13 @@ namespace ryujin
   /* instantiations */
 
   template class SparsityPattern<warp_size>;
+  template class SparsityPattern<warp_size, PatternShape::rectangular>;
 
 #if DEAL_II_VECTORIZATION_WIDTH_IN_BITS > 0
   using VA = dealii::VectorizedArray<double>;
   constexpr auto simd_width = VA::size();
-  template class SparsityPattern<simd_width == warp_size ? 1 : simd_width>;
+  constexpr auto other_size = simd_width == warp_size ? 1 : simd_width;
+  template class SparsityPattern<other_size>;
+  template class SparsityPattern<other_size, PatternShape::rectangular>;
 #endif
 } // namespace ryujin
