@@ -542,18 +542,17 @@ namespace ryujin
 
     /*
      * The mass_matrix_inverse and incidence_matrix objects are only
-     * initialized (and accessed) for a discontinuous ansatz:
+     * initialized (and accessed) for an ansatz with face coupling:
      */
-    const bool have_discontinuous_ansatz =
-        offline_data_->have_discontinuous_ansatz();
+    const bool have_face_coupling = offline_data_->have_face_coupling();
     using MatrixReadView =
         decltype(offline_data_->mass_matrix().template view<MemorySpace>());
     const auto mass_matrix_inverse_view =
-        have_discontinuous_ansatz
+        have_face_coupling
             ? offline_data_->mass_matrix_inverse().template view<MemorySpace>()
             : MatrixReadView{};
     const auto incidence_matrix_view =
-        have_discontinuous_ansatz
+        have_face_coupling
             ? offline_data_->incidence_matrix().template view<MemorySpace>()
             : MatrixReadView{};
 
@@ -957,7 +956,7 @@ namespace ryujin
           -std::accumulate(stage_weights.begin(), stage_weights.end(), -1.);
 
       const auto body = [=](auto sentinel,
-                            auto have_discontinuous_ansatz,
+                            auto have_face_coupling,
                             const unsigned int i) {
         using T = decltype(sentinel);
 
@@ -1058,7 +1057,7 @@ namespace ryujin
           const auto d_ij = dij_matrix_view.template read_entry<T>(i, col_idx);
           auto factor = (alpha_i + alpha_j) * Number(.5);
 
-          if constexpr (have_discontinuous_ansatz) {
+          if constexpr (have_face_coupling) {
             const auto incidence_ij =
                 incidence_matrix_view.template read_entry<T>(i, col_idx);
             factor = std::max(factor, incidence_ij);
@@ -1207,7 +1206,7 @@ namespace ryujin
        * (constexpr) integral constant later on to avoid branching when
        * computing d_ijH.
        */
-      if (have_discontinuous_ansatz) {
+      if (have_face_coupling) {
         loop<MemorySpace, Number>(
             loop_name(), body, 0, n_internal, n_owned, std::true_type{});
       } else {
@@ -1216,7 +1215,7 @@ namespace ryujin
       }
 
       r_view.update_ghost_values();
-      if (have_discontinuous_ansatz) {
+      if (have_face_coupling) {
         /*
          * In case we extend bounds over the stencil, we have to ensure
          * that ghost ranges are properly communicated over all MPI
@@ -1236,7 +1235,7 @@ namespace ryujin
       ComputingTimer::Scope scope(scoped_name("compute p_ij, and l_ij"));
 
       const auto body = [=](auto sentinel,
-                            auto have_discontinuous_ansatz,
+                            auto have_face_coupling,
                             auto skip_dirichlet_boundaries,
                             const unsigned int i) {
         using T = decltype(sentinel);
@@ -1258,7 +1257,7 @@ namespace ryujin
          * extend bounds over the stencil. We do this by looping over the
          * stencil once and taking the minimum/maximum.
          */
-        if constexpr (have_discontinuous_ansatz) {
+        if constexpr (have_face_coupling) {
           /* Skip diagonal. */
           const unsigned int *js = sparsity_simd_view.columns(i) + stride_size;
           for (unsigned int col_idx = 1; col_idx < row_length;
@@ -1271,7 +1270,7 @@ namespace ryujin
         }
 
         [[maybe_unused]] T m_i;
-        if constexpr (have_discontinuous_ansatz)
+        if constexpr (have_face_coupling)
           m_i = lumped_mass_matrix_view.template read_entry<T>(i);
 
         const auto m_i_inv =
@@ -1309,7 +1308,7 @@ namespace ryujin
 
           const auto kronecker_ij = col_idx == 0 ? T(1.) : T(0.);
 
-          if constexpr (have_discontinuous_ansatz) {
+          if constexpr (have_face_coupling) {
             /* Use full consistent mass matrix inverse: */
 
             const auto m_j = lumped_mass_matrix_view.template read_entry<T>(js);
@@ -1369,14 +1368,14 @@ namespace ryujin
        * (constexpr) integral constant later on to avoid branching when
        * computing d_ijH.
        */
-      const auto dispatch = [&](auto have_discontinuous_ansatz) {
+      const auto dispatch = [&](auto have_face_coupling) {
         if (!limit_at_dirichlet_boundaries_)
           loop<MemorySpace, Number>(loop_name(),
                                     body,
                                     0,
                                     n_internal,
                                     n_owned,
-                                    have_discontinuous_ansatz,
+                                    have_face_coupling,
                                     std::true_type{});
         else
           loop<MemorySpace, Number>(loop_name(),
@@ -1384,11 +1383,11 @@ namespace ryujin
                                     0,
                                     n_internal,
                                     n_owned,
-                                    have_discontinuous_ansatz,
+                                    have_face_coupling,
                                     std::false_type{});
       };
 
-      if (have_discontinuous_ansatz) {
+      if (have_face_coupling) {
         dispatch(std::true_type{});
       } else {
         dispatch(std::false_type{});
@@ -1463,7 +1462,7 @@ namespace ryujin
             bounds_view.template read_tensor<T, std::array<T, n_bounds>>(i);
 
         /* Extend bounds over the stencil: */
-        if (have_discontinuous_ansatz) {
+        if (have_face_coupling) {
           const unsigned int stride_size = sparsity_simd_view.stride_of_row(i);
           /* Skip diagonal. */
           const unsigned int *js = sparsity_simd_view.columns(i) + stride_size;

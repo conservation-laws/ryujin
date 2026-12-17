@@ -1,0 +1,30 @@
+broken Q1, 2D
+  discontinuous ansatz: true
+  face coupling: false
+  broken ansatz: true
+  cell-local stencil: true
+  mass equals measure: true
+  row sums of c_ij vanish: true
+  cell-local c_ij skew symmetric: false
+  assembled c_ij skew symmetric: true
+  all pairs are coupling boundary pairs: true
+broken Q2, 2D
+  discontinuous ansatz: true
+  face coupling: false
+  broken ansatz: true
+  cell-local stencil: true
+  mass equals measure: true
+  row sums of c_ij vanish: true
+  cell-local c_ij skew symmetric: false
+  assembled c_ij skew symmetric: true
+  all pairs are coupling boundary pairs: true
+broken Q1, 3D
+  discontinuous ansatz: true
+  face coupling: false
+  broken ansatz: true
+  cell-local stencil: true
+  mass equals measure: true
+  row sums of c_ij vanish: true
+  cell-local c_ij skew symmetric: false
+  assembled c_ij skew symmetric: true
+  all pairs are coupling boundary pairs: true

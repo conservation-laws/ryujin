@@ -47,7 +47,7 @@ namespace ryujin
     add_parameter("finite element ansatz",
                   ansatz_,
                   "The finite element ansatz used for discretization. Valid "
-                  "choices are cG Q1, cG Q2, cG Q3.");
+                  "choices are cG Qk, dG Qk, broken Qk for k = 1, 2, 3.");
 
     geometry_ = "rectangular domain";
     geometry_list_ = GeometryLibrary<structdim, dim>::create(subsection);
