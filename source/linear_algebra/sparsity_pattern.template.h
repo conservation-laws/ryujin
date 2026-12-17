@@ -17,21 +17,21 @@
 
 namespace ryujin
 {
-  template <int warp_size>
-  SparsityPattern<warp_size>::SparsityPattern()
+  template <int warp_size, PatternShape shape>
+  SparsityPattern<warp_size, shape>::SparsityPattern()
       : n_internal_dofs_(0)
   {
   }
 
 
-  template <int warp_size>
-  SparsityPattern<warp_size>::SparsityPattern(
+  template <int warp_size, PatternShape shape>
+  SparsityPattern<warp_size, shape>::SparsityPattern(
       const unsigned int n_internal_dofs,
       const DynamicSparsityPattern &pattern,
-      const std::shared_ptr<const dealii::Utilities::MPI::Partitioner>
-          &partitioner,
+      const Partitioner &partitioner,
       bool symmetrize_ghost_range,
       const TransferPolicy transfer_policy)
+    requires(shape == PatternShape::square)
   {
     reinit(n_internal_dofs,
            pattern,
@@ -41,12 +41,48 @@ namespace ryujin
   }
 
 
-  template <int warp_size>
-  void SparsityPattern<warp_size>::reinit(
+  template <int warp_size, PatternShape shape>
+  void SparsityPattern<warp_size, shape>::reinit(
       const unsigned int n_internal_dofs,
       const DynamicSparsityPattern &pattern,
-      const std::shared_ptr<const dealii::Utilities::MPI::Partitioner>
-          &partitioner,
+      const Partitioner &partitioner,
+      const bool symmetrize_ghost_range,
+      const TransferPolicy transfer_policy)
+    requires(shape == PatternShape::square)
+  {
+    reinit_internal(n_internal_dofs,
+                    pattern,
+                    partitioner,
+                    partitioner,
+                    symmetrize_ghost_range,
+                    transfer_policy);
+  }
+
+
+  template <int warp_size, PatternShape shape>
+  void SparsityPattern<warp_size, shape>::reinit(
+      const unsigned int n_internal_dofs,
+      const DynamicSparsityPattern &pattern,
+      const Partitioner &row_partitioner,
+      const Partitioner &column_partitioner,
+      const TransferPolicy transfer_policy)
+    requires(shape == PatternShape::rectangular)
+  {
+    reinit_internal(n_internal_dofs,
+                    pattern,
+                    row_partitioner,
+                    column_partitioner,
+                    /*symmetrize_ghost_range*/ false,
+                    transfer_policy);
+  }
+
+
+  template <int warp_size, PatternShape shape>
+  void SparsityPattern<warp_size, shape>::reinit_internal(
+      const unsigned int n_internal_dofs,
+      const DynamicSparsityPattern &pattern,
+      const Partitioner &row_partitioner,
+      const Partitioner &column_partitioner,
       const bool symmetrize_ghost_range,
       const TransferPolicy transfer_policy)
   {
@@ -59,11 +95,12 @@ namespace ryujin
     this->set_transfer_policy(TransferPolicy::explicit_transfers);
 
     this->n_internal_dofs_ = n_internal_dofs;
-    this->n_locally_owned_dofs_ = partitioner->locally_owned_size();
-    this->partitioner_ = partitioner;
+    this->n_locally_owned_dofs_ = row_partitioner->locally_owned_size();
+    this->row_partitioner_ = row_partitioner;
+    this->column_partitioner_ = column_partitioner;
 
-    const auto n_locally_relevant_dofs =
-        partitioner->locally_owned_size() + partitioner->n_ghost_indices();
+    const auto n_locally_relevant_dofs = row_partitioner->locally_owned_size() +
+                                         row_partitioner->n_ghost_indices();
 
     /*
      * First, create the rows in local indexing. We translate the rows of
@@ -75,9 +112,9 @@ namespace ryujin
     std::vector<std::vector<unsigned int>> rows(n_locally_relevant_dofs);
 
     const auto translate_row = [&](const unsigned int i) {
-      const auto global_row = partitioner->local_to_global(i);
+      const auto global_row = row_partitioner->local_to_global(i);
       for (const auto column : pattern.columns(global_row))
-        rows[i].push_back(partitioner->global_to_local(column));
+        rows[i].push_back(column_partitioner->global_to_local(column));
     };
 
     dealii::parallel::apply_to_subranges(
@@ -100,8 +137,8 @@ namespace ryujin
     }
 
     /*
-     * Sort every row and store the diagonal entry first. Every row has a
-     * diagonal entry:
+     * Sort every row. For a square pattern we store the diagonal entry
+     * first; every row has a diagonal entry:
      */
 
     dealii::parallel::apply_to_subranges(
@@ -112,11 +149,13 @@ namespace ryujin
             auto &row = rows[i];
             std::sort(row.begin(), row.end());
             row.erase(std::unique(row.begin(), row.end()), row.end());
-            const auto diagonal = std::lower_bound(row.begin(), row.end(), i);
-            if (diagonal != row.end() && *diagonal == i)
-              std::rotate(row.begin(), diagonal, diagonal + 1);
-            else
-              row.insert(row.begin(), i);
+            if constexpr (shape == PatternShape::square) {
+              const auto diagonal = std::lower_bound(row.begin(), row.end(), i);
+              if (diagonal != row.end() && *diagonal == i)
+                std::rotate(row.begin(), diagonal, diagonal + 1);
+              else
+                row.insert(row.begin(), i);
+            }
           }
         },
         4096);
@@ -129,9 +168,12 @@ namespace ryujin
     /* Position of the entry (i, j), or invalid_position: */
     constexpr auto invalid_position = std::numeric_limits<std::size_t>::max();
     const auto position_of = [&](const unsigned int i, const unsigned int j) {
-      if (i == j)
-        return offsets[i];
-      const auto first = rows[i].begin() + 1;
+      auto first = rows[i].begin();
+      if constexpr (shape == PatternShape::square) {
+        if (i == j)
+          return offsets[i];
+        ++first;
+      }
       const auto it = std::lower_bound(first, rows[i].end(), j);
       if (it == rows[i].end() || *it != j)
         return invalid_position;
@@ -146,22 +188,33 @@ namespace ryujin
     Assert(n_locally_owned_dofs_ <= n_locally_relevant_dofs,
            dealii::ExcInternalError());
 
+#ifdef DEBUG
+    for (unsigned int i = 0; i < n_internal_dofs; ++i)
+      Assert(rows[i].size() == rows[i - i % warp_size].size(),
+             dealii::ExcMessage("All rows of a warp in the vectorized row "
+                                "index region must have the same length."));
+#endif
+
     AssertThrow(
         n_nonzero_elements < std::numeric_limits<unsigned int>::max(),
         dealii::ExcMessage(
-            "Transposed indices only support up to 4 billion matrix entries "
-            "per MPI rank. Try to split into smaller problems with MPI"));
+            "The sparsity pattern only supports up to 4 billion matrix "
+            "entries per MPI rank. Try to split into smaller problems with "
+            "MPI"));
 
     /* Allocate memory: */
 
     row_starts_.reinit(n_locally_relevant_dofs + 1);
     column_indices_.reinit(n_nonzero_elements);
-    indices_transposed_.reinit(n_nonzero_elements);
+    if constexpr (shape == PatternShape::square)
+      indices_transposed_.reinit(n_nonzero_elements);
     allocate_storage<dealii::MemorySpace::Host>();
 
     auto *row_starts = row_starts_.data();
     auto *column_indices = column_indices_.data();
-    auto *indices_transposed = indices_transposed_.data();
+    unsigned int *indices_transposed = nullptr;
+    if constexpr (shape == PatternShape::square)
+      indices_transposed = indices_transposed_.data();
 
     /*
      * Position of the entry (row, column) in the transposed row. Rows of
@@ -213,8 +266,9 @@ namespace ryujin
               for (unsigned int k = 0; k < warp_size; ++k, ++position) {
                 const unsigned int column = rows[i + k][m];
                 column_indices[position] = column;
-                indices_transposed[position] =
-                    transposed_position(i + k, column);
+                if constexpr (shape == PatternShape::square)
+                  indices_transposed[position] =
+                      transposed_position(i + k, column);
               }
           }
         },
@@ -230,7 +284,8 @@ namespace ryujin
             auto position = row_starts[i];
             for (const auto column : rows[i]) {
               column_indices[position] = column;
-              indices_transposed[position] = transposed_position(i, column);
+              if constexpr (shape == PatternShape::square)
+                indices_transposed[position] = transposed_position(i, column);
               ++position;
             }
           }
@@ -251,9 +306,9 @@ namespace ryujin
       const unsigned int mpi_tag =
           dealii::Utilities::MPI::internal::Tags::partitioner_export_start + 0;
 
-      const auto &ghost_targets = partitioner->ghost_targets();
-      const auto &import_targets = partitioner->import_targets();
-      const auto &mpi_communicator = partitioner->get_mpi_communicator();
+      const auto &ghost_targets = row_partitioner->ghost_targets();
+      const auto &import_targets = row_partitioner->import_targets();
+      const auto &mpi_communicator = row_partitioner->get_mpi_communicator();
 
       const unsigned int n_requests =
           ghost_targets.size() + import_targets.size();
@@ -313,7 +368,7 @@ namespace ryujin
           }
         }
 
-        Assert(ghost_targets_index == partitioner->ghost_targets().size(),
+        Assert(ghost_targets_index == row_partitioner->ghost_targets().size(),
                dealii::ExcInternalError());
       }
 
@@ -358,9 +413,9 @@ namespace ryujin
         for (unsigned int i = n_locally_owned_dofs_;
              i < n_locally_relevant_dofs;
              ++i) {
-          const auto i_global = partitioner_->local_to_global(i);
+          const auto i_global = row_partitioner->local_to_global(i);
           for (const auto j : rows[i]) {
-            const auto j_global = partitioner_->local_to_global(j);
+            const auto j_global = column_partitioner->local_to_global(j);
             requested_entries.push_back(i_global);
             requested_entries.push_back(j_global);
           }
@@ -373,7 +428,7 @@ namespace ryujin
           }
         }
 
-        Assert(ghost_targets_index == partitioner->ghost_targets().size(),
+        Assert(ghost_targets_index == row_partitioner->ghost_targets().size(),
                dealii::ExcInternalError());
 
 #ifdef DEBUG
@@ -447,8 +502,8 @@ namespace ryujin
       for (unsigned int e = 0; e < n_entries_to_be_sent; ++e) {
         const auto i_global = entries_buffer[2 * e];
         const auto j_global = entries_buffer[2 * e + 1];
-        const auto i = partitioner_->global_to_local(i_global);
-        const auto j = partitioner_->global_to_local(j_global);
+        const auto i = row_partitioner->global_to_local(i_global);
+        const auto j = column_partitioner->global_to_local(j_global);
 
         const std::size_t position = position_of(i, j);
         Assert(

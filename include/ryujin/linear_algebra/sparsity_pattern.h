@@ -31,7 +31,28 @@ namespace ryujin
   using offset_type = unsigned int;
 #endif
 
-  template <int warp_size, typename MemorySpace = dealii::MemorySpace::Host>
+  /**
+   * The shape of a SparsityPattern.
+   *
+   * @ingroup LinearAlgebra
+   */
+  enum class PatternShape {
+    /**
+     * Rows and columns are indexed by the same partitioner. Every row has
+     * a diagonal entry that is stored first, and the position of the
+     * transposed entry is available for every entry.
+     */
+    square,
+
+    /**
+     * Rows and columns are indexed by two different partitioners.
+     */
+    rectangular
+  };
+
+  template <int warp_size,
+            typename MemorySpace = dealii::MemorySpace::Host,
+            PatternShape shape = PatternShape::square>
   class SparsityPatternView;
 
 
@@ -154,10 +175,20 @@ namespace ryujin
    * n_locally_relevant_dofs) we store the matrix in CSR format (equivalent
    * to the static dealii::SparsityPattern).
    *
+   * The pattern is distributed by rows: a row is owned by the MPI rank
+   * that owns its index in the row partitioner. A ghost row has to hold a
+   * subset of the entries of the same row on the owning rank.
+   *
+   * The template parameter @p shape selects between a PatternShape::square
+   * pattern, whose rows and columns are indexed by the same partitioner,
+   * and a PatternShape::rectangular pattern with a separate partitioner
+   * for the columns.
+   *
    * @ingroup LinearAlgebra
    */
-  template <int warp_size>
-  class SparsityPattern : public MirroredResidency<SparsityPattern<warp_size>>
+  template <int warp_size, PatternShape shape = PatternShape::square>
+  class SparsityPattern
+      : public MirroredResidency<SparsityPattern<warp_size, shape>>
   {
   public:
     /**
@@ -176,6 +207,12 @@ namespace ryujin
       unsigned int column_index;
     };
 
+    /**
+     * A shared pointer to an MPI partitioner.
+     */
+    using Partitioner =
+        std::shared_ptr<const dealii::Utilities::MPI::Partitioner>;
+
     //@}
     /**
      * @name Constructor and initialization
@@ -192,14 +229,13 @@ namespace ryujin
      * and the number of (regular) internal dofs as an argument. The
      * constructor calls SparsityPattern::reinit() internally.
      */
-    SparsityPattern(
-        const unsigned int n_internal_dofs,
-        const DynamicSparsityPattern &pattern,
-        const std::shared_ptr<const dealii::Utilities::MPI::Partitioner>
-            &partitioner,
-        bool symmetrize_ghost_range = true,
-        const TransferPolicy transfer_policy =
-            TransferPolicy::explicit_transfers);
+    SparsityPattern(const unsigned int n_internal_dofs,
+                    const DynamicSparsityPattern &pattern,
+                    const Partitioner &partitioner,
+                    bool symmetrize_ghost_range = true,
+                    const TransferPolicy transfer_policy =
+                        TransferPolicy::explicit_transfers)
+      requires(shape == PatternShape::square);
 
     /**
      * Reinit function that reinitializes the SIMD sparsity pattern for a
@@ -213,20 +249,54 @@ namespace ryujin
      */
     void reinit(const unsigned int n_internal_dofs,
                 const DynamicSparsityPattern &pattern,
-                const std::shared_ptr<const dealii::Utilities::MPI::Partitioner>
-                    &partitioner,
+                const Partitioner &partitioner,
                 bool symmetrize_ghost_range = true,
                 const TransferPolicy transfer_policy =
-                    TransferPolicy::explicit_transfers);
+                    TransferPolicy::explicit_transfers)
+      requires(shape == PatternShape::square);
+
+    /**
+     * Reinit function that reinitializes a rectangular SIMD sparsity
+     * pattern for a given sparsity pattern template, an MPI partitioner
+     * for the rows, an MPI partitioner for the columns, and the number of
+     * (regular) internal rows.
+     *
+     * @note All column indices of a row stored in @p pattern have to be
+     * locally relevant for the @p column_partitioner.
+     */
+    void reinit(const unsigned int n_internal_dofs,
+                const DynamicSparsityPattern &pattern,
+                const Partitioner &row_partitioner,
+                const Partitioner &column_partitioner,
+                const TransferPolicy transfer_policy =
+                    TransferPolicy::explicit_transfers)
+      requires(shape == PatternShape::rectangular);
 
     /**
      * Return a (read only) view on the sparsity pattern for the selected
      * memory space.
      */
     template <typename MemorySpace = dealii::MemorySpace::Host>
-    SparsityPatternView<warp_size, MemorySpace> view() const;
+    SparsityPatternView<warp_size, MemorySpace, shape> view() const;
 
-    ACCESSOR_READ_ONLY_NO_DEREFERENCE(partitioner);
+    /**
+     * Return the partitioner of the rows and columns of a square pattern.
+     */
+    const Partitioner &partitioner() const
+      requires(shape == PatternShape::square)
+    {
+      return row_partitioner_;
+    }
+
+    /**
+     * Return the partitioner of the rows.
+     */
+    ACCESSOR_READ_ONLY_NO_DEREFERENCE(row_partitioner);
+
+    /**
+     * Return the partitioner of the columns.
+     */
+    ACCESSOR_READ_ONLY_NO_DEREFERENCE(column_partitioner);
 
     /**
      * An array of ExchangeDescription structures listing all (locally
@@ -264,7 +334,8 @@ namespace ryujin
      */
     //@{
 
-    std::shared_ptr<const dealii::Utilities::MPI::Partitioner> partitioner_;
+    Partitioner row_partitioner_;
+    Partitioner column_partitioner_;
 
     unsigned int n_internal_dofs_;
     unsigned int n_locally_owned_dofs_;
@@ -283,6 +354,17 @@ namespace ryujin
     std::vector<std::pair<unsigned int, unsigned int>> receive_targets_;
 
     /*
+     * The common implementation of the reinit() functions:
+     */
+
+    void reinit_internal(const unsigned int n_internal_dofs,
+                         const DynamicSparsityPattern &pattern,
+                         const Partitioner &row_partitioner,
+                         const Partitioner &column_partitioner,
+                         const bool symmetrize_ghost_range,
+                         const TransferPolicy transfer_policy);
+
+    /*
      * Storage primitives used by the MirroredResidency base class:
      */
 
@@ -296,9 +378,9 @@ namespace ryujin
     void deallocate_storage();
 
 
-    friend class MirroredResidency<SparsityPattern<warp_size>>;
+    friend class MirroredResidency<SparsityPattern<warp_size, shape>>;
 
-    template <int, typename>
+    template <int, typename, PatternShape>
     friend class SparsityPatternView;
     //@}
   };
@@ -318,7 +400,7 @@ namespace ryujin
    *
    * @ingroup LinearAlgebra
    */
-  template <int warp_size, typename MemorySpace>
+  template <int warp_size, typename MemorySpace, PatternShape shape>
   class SparsityPatternView
   {
   public:
@@ -329,9 +411,10 @@ namespace ryujin
 
     SparsityPatternView() = default;
 
-    SparsityPatternView(const SparsityPattern<warp_size> &sparsity_pattern);
+    SparsityPatternView(
+        const SparsityPattern<warp_size, shape> &sparsity_pattern);
 
-    void reinit(const SparsityPattern<warp_size> &sparsity_pattern);
+    void reinit(const SparsityPattern<warp_size, shape> &sparsity_pattern);
 
     //@}
     /**
@@ -450,7 +533,8 @@ namespace ryujin
     DEAL_II_HOST_DEVICE offset_type
     transposed_offset(const unsigned int row,
                       const unsigned int column_index,
-                      const unsigned int component = 0) const;
+                      const unsigned int component = 0) const
+      requires(shape == PatternShape::square);
 
     /**
      * Specialized version of the function above that computes the offset
@@ -462,7 +546,8 @@ namespace ryujin
     template <unsigned int n_components = 1>
     DEAL_II_HOST_DEVICE const unsigned int *
     transposed_offset_internal(const unsigned int row,
-                               const unsigned int column_index) const;
+                               const unsigned int column_index) const
+      requires(shape == PatternShape::square);
 
     /**
      * Return an offset pointing to the first element of the ghost range,
@@ -502,58 +587,61 @@ namespace ryujin
    */
 
 
-  template <int warp_size>
+  template <int warp_size, PatternShape shape>
   template <typename MemorySpace>
-  SparsityPatternView<warp_size, MemorySpace>
-  SparsityPattern<warp_size>::view() const
+  SparsityPatternView<warp_size, MemorySpace, shape>
+  SparsityPattern<warp_size, shape>::view() const
   {
     this->template prepare_read_access<MemorySpace>();
 
-    return SparsityPatternView<warp_size, MemorySpace>(*this);
+    return SparsityPatternView<warp_size, MemorySpace, shape>(*this);
   }
 
 
-  template <int warp_size>
+  template <int warp_size, PatternShape shape>
   template <typename MemorySpace>
-  void SparsityPattern<warp_size>::allocate_storage() const
+  void SparsityPattern<warp_size, shape>::allocate_storage() const
   {
     row_starts_.template allocate<MemorySpace>();
     column_indices_.template allocate<MemorySpace>();
-    indices_transposed_.template allocate<MemorySpace>();
+    if constexpr (shape == PatternShape::square)
+      indices_transposed_.template allocate<MemorySpace>();
   }
 
 
-  template <int warp_size>
+  template <int warp_size, PatternShape shape>
   template <typename To, typename From>
-  void SparsityPattern<warp_size>::deep_copy_storage() const
+  void SparsityPattern<warp_size, shape>::deep_copy_storage() const
   {
     row_starts_.template deep_copy<To, From>();
     column_indices_.template deep_copy<To, From>();
-    indices_transposed_.template deep_copy<To, From>();
+    if constexpr (shape == PatternShape::square)
+      indices_transposed_.template deep_copy<To, From>();
   }
 
 
-  template <int warp_size>
+  template <int warp_size, PatternShape shape>
   template <typename MemorySpace>
-  void SparsityPattern<warp_size>::deallocate_storage()
+  void SparsityPattern<warp_size, shape>::deallocate_storage()
   {
     row_starts_.template deallocate<MemorySpace>();
     column_indices_.template deallocate<MemorySpace>();
-    indices_transposed_.template deallocate<MemorySpace>();
+    if constexpr (shape == PatternShape::square)
+      indices_transposed_.template deallocate<MemorySpace>();
   }
 
 
-  template <int warp_size, typename MemorySpace>
-  SparsityPatternView<warp_size, MemorySpace>::SparsityPatternView(
-      const SparsityPattern<warp_size> &sparsity_pattern)
+  template <int warp_size, typename MemorySpace, PatternShape shape>
+  SparsityPatternView<warp_size, MemorySpace, shape>::SparsityPatternView(
+      const SparsityPattern<warp_size, shape> &sparsity_pattern)
   {
     reinit(sparsity_pattern);
   }
 
 
-  template <int warp_size, typename MemorySpace>
-  void SparsityPatternView<warp_size, MemorySpace>::reinit(
-      const SparsityPattern<warp_size> &sparsity_pattern)
+  template <int warp_size, typename MemorySpace, PatternShape shape>
+  void SparsityPatternView<warp_size, MemorySpace, shape>::reinit(
+      const SparsityPattern<warp_size, shape> &sparsity_pattern)
   {
     n_internal_dofs_ = sparsity_pattern.n_internal_dofs_;
     n_locally_owned_dofs_ = sparsity_pattern.n_locally_owned_dofs_;
@@ -562,30 +650,33 @@ namespace ryujin
     row_starts_ = sparsity_pattern.row_starts_.template data<MemorySpace>();
     column_indices_ =
         sparsity_pattern.column_indices_.template data<MemorySpace>();
-    indices_transposed_ =
-        sparsity_pattern.indices_transposed_.template data<MemorySpace>();
+    indices_transposed_ = nullptr;
+    if constexpr (shape == PatternShape::square)
+      indices_transposed_ =
+          sparsity_pattern.indices_transposed_.template data<MemorySpace>();
   }
 
 
-  template <int warp_size, typename MemorySpace>
+  template <int warp_size, typename MemorySpace, PatternShape shape>
   DEAL_II_HOST_DEVICE_ALWAYS_INLINE unsigned int
-  SparsityPatternView<warp_size, MemorySpace>::n_internal_dofs() const
+  SparsityPatternView<warp_size, MemorySpace, shape>::n_internal_dofs() const
   {
     return n_internal_dofs_;
   }
 
 
-  template <int warp_size, typename MemorySpace>
+  template <int warp_size, typename MemorySpace, PatternShape shape>
   DEAL_II_HOST_DEVICE_ALWAYS_INLINE unsigned int
-  SparsityPatternView<warp_size, MemorySpace>::n_locally_owned_dofs() const
+  SparsityPatternView<warp_size, MemorySpace, shape>::n_locally_owned_dofs()
+      const
   {
     return n_locally_owned_dofs_;
   }
 
 
-  template <int warp_size, typename MemorySpace>
+  template <int warp_size, typename MemorySpace, PatternShape shape>
   DEAL_II_HOST_DEVICE_ALWAYS_INLINE unsigned int
-  SparsityPatternView<warp_size, MemorySpace>::n_rows() const
+  SparsityPatternView<warp_size, MemorySpace, shape>::n_rows() const
   {
     Assert(n_row_starts_ > 0, dealii::ExcNotInitialized());
 
@@ -593,9 +684,9 @@ namespace ryujin
   }
 
 
-  template <int warp_size, typename MemorySpace>
+  template <int warp_size, typename MemorySpace, PatternShape shape>
   DEAL_II_HOST_DEVICE_ALWAYS_INLINE unsigned int
-  SparsityPatternView<warp_size, MemorySpace>::n_nonzero_elements() const
+  SparsityPatternView<warp_size, MemorySpace, shape>::n_nonzero_elements() const
   {
     Assert(n_row_starts_ > 0, dealii::ExcNotInitialized());
 
@@ -603,9 +694,9 @@ namespace ryujin
   }
 
 
-  template <int warp_size, typename MemorySpace>
+  template <int warp_size, typename MemorySpace, PatternShape shape>
   DEAL_II_HOST_DEVICE_ALWAYS_INLINE unsigned int
-  SparsityPatternView<warp_size, MemorySpace>::stride_of_row(
+  SparsityPatternView<warp_size, MemorySpace, shape>::stride_of_row(
       const unsigned int row) const
   {
     AssertIndexRange(row, n_rows());
@@ -617,9 +708,9 @@ namespace ryujin
   }
 
 
-  template <int warp_size, typename MemorySpace>
+  template <int warp_size, typename MemorySpace, PatternShape shape>
   DEAL_II_HOST_DEVICE_ALWAYS_INLINE const unsigned int *
-  SparsityPatternView<warp_size, MemorySpace>::columns(
+  SparsityPatternView<warp_size, MemorySpace, shape>::columns(
       const unsigned int row) const
   {
     AssertIndexRange(row, n_rows());
@@ -631,9 +722,9 @@ namespace ryujin
   }
 
 
-  template <int warp_size, typename MemorySpace>
+  template <int warp_size, typename MemorySpace, PatternShape shape>
   DEAL_II_HOST_DEVICE_ALWAYS_INLINE unsigned int
-  SparsityPatternView<warp_size, MemorySpace>::row_length(
+  SparsityPatternView<warp_size, MemorySpace, shape>::row_length(
       const unsigned int row) const
   {
     AssertIndexRange(row, n_rows());
@@ -647,9 +738,9 @@ namespace ryujin
   }
 
 
-  template <int warp_size, typename MemorySpace>
+  template <int warp_size, typename MemorySpace, PatternShape shape>
   DEAL_II_HOST_DEVICE_ALWAYS_INLINE unsigned int
-  SparsityPatternView<warp_size, MemorySpace>::column_index(
+  SparsityPatternView<warp_size, MemorySpace, shape>::column_index(
       const unsigned int row, const unsigned int column) const
   {
     const auto &row_length = this->row_length(row);
@@ -667,10 +758,10 @@ namespace ryujin
   }
 
 
-  template <int warp_size, typename MemorySpace>
+  template <int warp_size, typename MemorySpace, PatternShape shape>
   template <unsigned int n_components>
   DEAL_II_HOST_DEVICE_ALWAYS_INLINE offset_type
-  SparsityPatternView<warp_size, MemorySpace>::offset(
+  SparsityPatternView<warp_size, MemorySpace, shape>::offset(
       const unsigned int row,
       const unsigned int column_index,
       const unsigned int comp) const
@@ -696,13 +787,14 @@ namespace ryujin
   }
 
 
-  template <int warp_size, typename MemorySpace>
+  template <int warp_size, typename MemorySpace, PatternShape shape>
   template <unsigned int n_components>
   DEAL_II_HOST_DEVICE_ALWAYS_INLINE offset_type
-  SparsityPatternView<warp_size, MemorySpace>::transposed_offset(
+  SparsityPatternView<warp_size, MemorySpace, shape>::transposed_offset(
       const unsigned int row,
       const unsigned int column_index,
       const unsigned int component) const
+    requires(shape == PatternShape::square)
   {
     AssertIndexRange(row, n_rows());
     AssertIndexRange(column_index, row_length(row));
@@ -738,10 +830,10 @@ namespace ryujin
   }
 
 
-  template <int warp_size, typename MemorySpace>
+  template <int warp_size, typename MemorySpace, PatternShape shape>
   template <unsigned int n_components>
   DEAL_II_HOST_DEVICE_ALWAYS_INLINE offset_type
-  SparsityPatternView<warp_size, MemorySpace>::offset_internal(
+  SparsityPatternView<warp_size, MemorySpace, shape>::offset_internal(
       const unsigned int row, const unsigned int column_index) const
   {
     AssertIndexRange(row, n_rows());
@@ -758,11 +850,13 @@ namespace ryujin
   }
 
 
-  template <int warp_size, typename MemorySpace>
+  template <int warp_size, typename MemorySpace, PatternShape shape>
   template <unsigned int n_components>
   DEAL_II_HOST_DEVICE_ALWAYS_INLINE const unsigned int *
-  SparsityPatternView<warp_size, MemorySpace>::transposed_offset_internal(
-      const unsigned int row, const unsigned int column_index) const
+  SparsityPatternView<warp_size, MemorySpace, shape>::
+      transposed_offset_internal(const unsigned int row,
+                                 const unsigned int column_index) const
+    requires(shape == PatternShape::square)
   {
     static_assert(n_components == 1,
                   "Vectorized transposed access to multiple components is not "
@@ -782,10 +876,10 @@ namespace ryujin
   }
 
 
-  template <int warp_size, typename MemorySpace>
+  template <int warp_size, typename MemorySpace, PatternShape shape>
   template <unsigned int n_components>
   DEAL_II_HOST_DEVICE_ALWAYS_INLINE offset_type
-  SparsityPatternView<warp_size, MemorySpace>::ghost_offset() const
+  SparsityPatternView<warp_size, MemorySpace, shape>::ghost_offset() const
   {
     const auto scalar_offset = row_starts_[n_locally_owned_dofs_];
     return offset_type(scalar_offset) * n_components;
