@@ -304,7 +304,7 @@ namespace ryujin
        * the ansatz thus shows up in exactly one row, and every row holds
        * all of its collocated degrees of freedom.
        *
-       * This pattern is only available with have_broken_ansatz().
+       * This pattern is only available with have_discontinuous_ansatz().
        */
       ACCESSOR_READ_ONLY(collocation_pattern)
 
