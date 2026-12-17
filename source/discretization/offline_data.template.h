@@ -116,6 +116,8 @@ namespace ryujin
       RYUJIN_SETUP_TIMER_SCOPE("offline data 1.3 topology - SIMD sparsity");
       create_partitioner_and_simd_sparsity(
           dynamic_sparsity_pattern, problem_dimension, n_precomputed_values);
+      if (this->have_broken_ansatz_)
+        create_collocation_pattern();
     }
     {
       RYUJIN_SETUP_TIMER_SCOPE("offline data 1.4 topology - matrix storage");
@@ -540,6 +542,98 @@ namespace ryujin
                                     this->scalar_partitioner_,
                                     /*symmetrize_ghost_range*/ true,
                                     TransferPolicy::implicit_transfers);
+  }
+
+
+  template <int structdim, int dim, typename Number>
+  void OfflineData<structdim, dim, Number>::create_collocation_pattern()
+  {
+    RYUJIN_DEBUG_ANNOUNCE();
+
+    const auto &dof_handler_cg = discretization_->dof_handler_cg();
+    const auto &dof_handler_dg = discretization_->dof_handler_dg();
+
+    const auto &fe_collection_cg = dof_handler_cg.get_fe_collection();
+    const auto &fe_collection_dg = dof_handler_dg.get_fe_collection();
+    Assert(fe_collection_dg.size() == fe_collection_cg.size(),
+           dealii::ExcInternalError());
+
+    /*
+     * For every finite element of the (hp) collection, map the local dG
+     * indices to the local cG indices with the same unit support point:
+     */
+
+    std::vector<std::vector<unsigned int>> local_index_map(
+        fe_collection_dg.size());
+
+    for (unsigned int k = 0; k < fe_collection_dg.size(); ++k) {
+      const auto &support_dg = fe_collection_dg[k].get_unit_support_points();
+      const auto &support_cg = fe_collection_cg[k].get_unit_support_points();
+      Assert(support_dg.size() == support_cg.size(),
+             dealii::ExcInternalError());
+
+      for (const auto &point : support_dg) {
+        unsigned int j = 0;
+        while (j < support_cg.size() && point.distance(support_cg[j]) > 1.e-10)
+          ++j;
+        Assert(j < support_cg.size(),
+               dealii::ExcMessage(
+                   "The continuous and discontinuous finite elements do not "
+                   "share the same unit support points."));
+        local_index_map[k].push_back(j);
+      }
+    }
+
+    /*
+     * A minimal partitioner for the rows: the ghost range consists of all
+     * cG degrees of freedom located on a locally owned cell, i.e., those
+     * that are collocated with a locally owned dG degree of freedom.
+     */
+
+    const auto locally_active =
+        dealii::DoFTools::extract_locally_active_dofs(dof_handler_cg);
+
+    const auto row_partitioner =
+        std::make_shared<dealii::Utilities::MPI::Partitioner>(
+            dof_handler_cg.locally_owned_dofs(),
+            locally_active,
+            mpi_ensemble_.ensemble_communicator());
+
+    /*
+     * All cells sharing the support point of a locally active cG degree
+     * of freedom are locally owned or ghost cells. A loop over these cells
+     * thus creates complete rows:
+     */
+
+    DynamicSparsityPattern dynamic_sparsity_pattern;
+    dynamic_sparsity_pattern.reinit(locally_active);
+
+    std::vector<types::global_dof_index> indices_cg;
+    std::vector<types::global_dof_index> indices_dg;
+
+    for (const auto &cell : dof_handler_dg.active_cell_iterators()) {
+      if (cell->is_artificial())
+        continue;
+
+      const auto &map = local_index_map[cell->active_fe_index()];
+      indices_cg.resize(map.size());
+      indices_dg.resize(map.size());
+      cell->get_dof_indices(indices_dg);
+      cell->as_dof_handler_iterator(dof_handler_cg)
+          ->get_dof_indices(indices_cg);
+
+      for (unsigned int i = 0; i < map.size(); ++i)
+        if (locally_active.is_element(indices_cg[map[i]]))
+          dynamic_sparsity_pattern.add(indices_cg[map[i]], indices_dg[i]);
+    }
+
+    dynamic_sparsity_pattern.compress();
+
+    this->collocation_pattern_->reinit(/*n_internal_dofs*/ 0,
+                                       dynamic_sparsity_pattern,
+                                       row_partitioner,
+                                       this->scalar_partitioner_,
+                                       TransferPolicy::implicit_transfers);
   }
 
 

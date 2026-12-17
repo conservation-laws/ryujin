@@ -302,12 +302,13 @@ namespace ryujin
 
     std::vector<ExchangeDescription> entries_to_be_sent;
 
-    if (n_locally_relevant_dofs > n_locally_owned_dofs_) {
+    const auto &ghost_targets = row_partitioner->ghost_targets();
+    const auto &import_targets = row_partitioner->import_targets();
+
+    if (!ghost_targets.empty() || !import_targets.empty()) {
       const unsigned int mpi_tag =
           dealii::Utilities::MPI::internal::Tags::partitioner_export_start + 0;
 
-      const auto &ghost_targets = row_partitioner->ghost_targets();
-      const auto &import_targets = row_partitioner->import_targets();
       const auto &mpi_communicator = row_partitioner->get_mpi_communicator();
 
       const unsigned int n_requests =
@@ -333,6 +334,9 @@ namespace ryujin
         receive_targets_[p].first = ghost_targets[p].first;
       }
 
+      /* The buffer has to outlive the nonblocking sends below: */
+      std::vector<unsigned int> n_entries(ghost_targets.size());
+
       {
         /* Index into ghost targets: */
         unsigned int ghost_targets_index = 0;
@@ -350,9 +354,9 @@ namespace ryujin
           if (row_count == ghost_target.second) {
             receive_targets_[ghost_targets_index].second = index;
 
-            unsigned int n_entries = index - previous_index;
+            n_entries[ghost_targets_index] = index - previous_index;
             const int ierr = MPI_Isend(
-                &n_entries,
+                &n_entries[ghost_targets_index],
                 1,
                 dealii::Utilities::MPI::mpi_type_id_for_type<unsigned int>,
                 ghost_target.first,

@@ -235,6 +235,14 @@ namespace ryujin
         const unsigned int n_precomputed_values);
 
     /**
+     * Set up collocation_pattern() for a broken ansatz. Internally used in
+     * prepare().
+     *
+     * @note This method populates various OfflineData internal data structures.
+     */
+    void create_collocation_pattern();
+
+    /**
      * Group the locally owned cells into colored chunks for thread-parallel
      * assembly and for creating the sparsity pattern. Internally used in
      * prepare().
