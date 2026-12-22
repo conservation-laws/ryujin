@@ -1,0 +1,84 @@
+##
+#
+# Initial time step size for the Riemann problem of Degond and Tang, Table 5.2
+# of [1].
+#
+# Same setup as 2026-PGM-5.4-degond_riemann.prm with 200 elements and imex 11.
+#
+# Set "mach number" to 1e-1, 1e-2, 1e-3, 1e-4 and read off "dt" in the log
+# after one step.
+#
+# For tau_ref run 2026-PGM-5.4-degond_riemann-reference.prm for one step with
+# dG Q1, 200 elements and erk 11.
+#
+# All variants: python3 2026-PGM-run.py time_step
+#
+# [1] Pecoraro, Guermond, Maier, arXiv:2612.29640, 2026.
+#
+##
+
+subsection A - Scheduler
+  set basename          = degond_riemann-time_step
+
+  set tasks             =
+
+  set final time        = 0.05
+  set timer granularity = 0.05
+  set max cycles        = 1
+end
+
+
+subsection B - Equation
+  set dimension                    = 1
+  set equation                     = euler barotropic all mach
+  set barotropic equation of state = isentropic
+
+  subsection cutoff
+    set a max       = 1.5
+    set mach number = 0.1
+  end
+
+  subsection isentropic
+    set gamma = 2
+    set k     = 1
+  end
+end
+
+
+subsection C - Discretization
+  set finite element ansatz = dG Q1
+
+  set geometry              = rectangular domain
+  set mesh refinement       = 0
+
+  subsection rectangular domain
+    set position bottom left     = 0
+    set position top right       = 1
+    set subdivisions x           = 200
+
+    set boundary condition left  = periodic
+    set boundary condition right = periodic
+  end
+end
+
+
+subsection E - InitialValues
+  set configuration = degond riemann problem
+  set direction     = 1
+  set position      = 0
+end
+
+
+subsection F - HyperbolicModule
+  subsection limiter
+    set relaxation factor = 4
+  end
+end
+
+
+subsection H - TimeIntegrator
+  set cfl min               = 0.45
+  set cfl max               = 0.45
+  set cfl recovery strategy = none
+  set time stepping scheme  = imex 11
+end

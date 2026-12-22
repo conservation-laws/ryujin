@@ -1,0 +1,103 @@
+##
+#
+# Riemann problem of Degond and Tang [2], Figure 5.4 of [1].
+#
+# Piecewise constant perturbations of size epsilon^2 of the state rho = 1,
+# m = 1 on the periodic interval [0, 1], with p = rho^2 and cutoff a_max =
+# 1.5. The solution is shown at t = 0.05 on 1000 elements.
+#
+# Set "mach number" to 0.8, 0.3, 0.05, 0.001 for the rows of the figure.
+#
+# Schemes ("time stepping scheme", limiter "iterations"):
+#   IMEX(1,1):      imex 11,     0
+#   IMEX(3,3):      imex 33,     2
+#   GSA-IMEX(2,2):  gsa imex 22, 2
+#
+# Output: rho and m at the final time in the last
+# *-interior-R*-instantaneous.dat, positions in *-points.dat.
+#
+# All variants: python3 2026-PGM-run.py degond
+#
+# [1] Pecoraro, Guermond, Maier, arXiv:2612.29640, 2026.
+# [2] Degond, Tang, Commun. Comput. Phys. 10(1):1-31, 2011.
+#
+##
+
+subsection A - Scheduler
+  set basename          = degond_riemann
+
+  set align time steps  = true
+
+  set tasks             = quantities
+
+  set final time        = 0.05
+  set timer granularity = 0.05
+end
+
+
+subsection B - Equation
+  set dimension                    = 1
+  set equation                     = euler barotropic all mach
+  set barotropic equation of state = isentropic
+
+  subsection cutoff
+    set a max       = 1.5
+    set mach number = 0.8
+  end
+
+  subsection isentropic
+    set gamma = 2
+    set k     = 1
+  end
+end
+
+
+subsection C - Discretization
+  set finite element ansatz = dG Q1
+
+  set geometry              = rectangular domain
+  set mesh refinement       = 0
+
+  subsection rectangular domain
+    set position bottom left     = 0
+    set position top right       = 1
+    set subdivisions x           = 1000
+
+    set boundary condition left  = periodic
+    set boundary condition right = periodic
+  end
+end
+
+
+subsection E - InitialValues
+  set configuration = degond riemann problem
+  set direction     = 1
+  set position      = 0
+end
+
+
+subsection F - HyperbolicModule
+  subsection limiter
+    set iterations        = 2
+    set relaxation factor = 4
+  end
+end
+
+
+subsection G - ParabolicModule
+  set graph viscosity scaling = 1
+end
+
+
+subsection H - TimeIntegrator
+  set cfl min               = 0.45
+  set cfl max               = 0.45
+  set cfl recovery strategy = none
+  set time stepping scheme  = gsa imex 22
+end
+
+
+subsection J - Quantities
+  set quantities         = rho, m
+  set interior manifolds = interior : 0. : instantaneous
+end

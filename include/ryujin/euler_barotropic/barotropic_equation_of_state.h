@@ -13,6 +13,7 @@
 #include <deal.II/base/parameter_acceptor.h>
 #include <deal.II/base/tensor.h>
 
+#include <array>
 #include <string>
 
 namespace ryujin
@@ -52,6 +53,17 @@ namespace ryujin
      * Return the sound speed @p c for a given density @p rho.
      */
     virtual double speed_of_sound(double rho) const = 0;
+
+    /**
+     * For a given density \f$\rho\f$ return the specific internal energy,
+     * the pressure, and the sound speed. The default implementation calls
+     * specific_internal_energy(), pressure(), and speed_of_sound().
+     */
+    virtual std::array<double, 3> thermodynamic_quantities(double rho) const
+    {
+      return {
+          specific_internal_energy(rho), pressure(rho), speed_of_sound(rho)};
+    }
 
     /**
      * Return the name of the EOS as (const reference) std::string

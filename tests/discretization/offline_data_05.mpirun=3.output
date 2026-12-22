@@ -18,3 +18,13 @@ broken Q1, 2D, hanging nodes
   all rows are complete: true
   averaging preserves the mass: true
   averaging reproduces a continuous vector: true
+dG Q1, 2D
+  every owned degree of freedom is in exactly one row: true
+  all rows are complete: true
+  averaging preserves the mass: true
+  averaging reproduces a continuous vector: true
+dG Q1, 3D
+  every owned degree of freedom is in exactly one row: true
+  all rows are complete: true
+  averaging preserves the mass: true
+  averaging reproduces a continuous vector: true

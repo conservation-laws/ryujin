@@ -1,0 +1,109 @@
+##
+#
+# Acoustic pulse crossing a Gresho vortex, Table 5.3 and Figure 5.5 of [1]; a
+# barotropic variant of the test in [2].
+#
+# A right running acoustic pulse, initially at x = -0.6, crosses a Gresho
+# vortex at the origin of the periodic domain [-1, 1] x [-0.5, 0.5], with
+# p = rho^2. The mesh has 256 x 128 elements.
+#
+# Set "mach number" epsilon to 0.1, 0.01, 0.001, "timer granularity" to one
+# acoustic period sqrt(2) epsilon, and "final time" to 10 periods. For
+# epsilon = 0.01 also run with "a max" = 15.
+#
+# Schemes ("time stepping scheme", limiter "iterations"):
+#   IMEX(1,1):      imex 11,     0
+#   IMEX(3,3):      imex 33,     2
+#   GSA-IMEX(2,2):  gsa imex 22, 2
+#
+# All variants: python3 2026-PGM-run.py acoustic
+# (also computes the vorticity error and the pulse amplitude of Table 5.3)
+#
+# [1] Pecoraro, Guermond, Maier, arXiv:2612.29640, 2026.
+# [2] Hope-Collins, di Mare, J. Comput. Phys. 475:111858, 2023.
+#
+##
+
+subsection A - Scheduler
+  set basename          = acoustic_vortex
+
+  set align time steps  = true
+
+  set tasks             = quantities
+
+  set final time        = 0.141421356237310
+  set timer granularity = 0.0141421356237310
+end
+
+
+subsection B - Equation
+  set dimension                    = 2
+  set equation                     = euler barotropic all mach
+  set barotropic equation of state = isentropic
+
+  subsection cutoff
+    set a max       = 1.5
+    set mach number = 0.01
+  end
+
+  subsection isentropic
+    set gamma = 2
+    set k     = 1
+  end
+end
+
+
+subsection C - Discretization
+  set finite element ansatz = dG Q1
+
+  set geometry              = rectangular domain
+  set mesh refinement       = 0
+
+  subsection rectangular domain
+    set position bottom left      = -1, -0.5
+    set position top right        =  1,  0.5
+    set subdivisions x            = 256
+    set subdivisions y            = 128
+
+    set boundary condition bottom = periodic
+    set boundary condition left   = periodic
+    set boundary condition right  = periodic
+    set boundary condition top    = periodic
+  end
+end
+
+
+subsection E - InitialValues
+  set configuration = gresho vortex acoustic pulse
+  set direction     = 1, 0
+  set position      = 0, 0
+
+  subsection gresho vortex acoustic pulse
+    set advection velocity = -0.125331413731550
+    set pulse amplitude    = 1
+    set pulse position     = -0.6
+    set pulse width        = 0.1
+  end
+end
+
+
+subsection F - HyperbolicModule
+  subsection limiter
+    set iterations        = 2
+    set relaxation factor = 4
+  end
+end
+
+
+subsection H - TimeIntegrator
+  set cfl min               = 0.45
+  set cfl max               = 0.45
+  set cfl recovery strategy = none
+  set time stepping scheme  = gsa imex 22
+end
+
+
+subsection J - Quantities
+  set quantities         = rho, m_1, m_2
+  set interior manifolds = interior : 0. : instantaneous
+end

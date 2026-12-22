@@ -11,6 +11,7 @@
 #include <ryujin/typed/initial_state.h>
 
 #include <limits>
+#include <utility>
 
 namespace ryujin
 {
@@ -32,7 +33,9 @@ namespace ryujin
      * \f$p_0 = 1/(\gamma M^2) - 1/2\f$, and \f$A^2 = \gamma(p_0 +
      * p_1(\infty))\f$. For a barotropic system with pressure law
      * \f$P\f$ the density of the vortex is well prepared, \f$P(\rho_v) =
-     * P(1) + p_1(r) - p_1(\infty)\f$, and \f$A = P'(1)^{1/2}\f$. The
+     * P(1) + p_1(r) - p_1(\infty)\f$, and \f$A = P'(1)^{1/2}\f$. If the
+     * system restricts its pressure law, \f$P\f$ is the full pressure
+     * law, see Concept::HasFullPressure. The
      * density perturbation of the pulse is of size \f$\mathcal{O}(M)\f$
      * (ill-prepared data).
      *
@@ -135,7 +138,8 @@ namespace ryujin
 
           } else {
             const auto rho = well_prepared_density(view, p_1 - p_1_inf);
-            primitive_state[0] = rho + g / view.beos_speed_of_sound(Number(1.));
+            primitive_state[0] =
+                rho + g / pressure_law(view, Number(1.)).second;
           }
         }
 
@@ -143,6 +147,20 @@ namespace ryujin
       }
 
     private:
+      /**
+       * Return the pressure \f$P(\rho)\f$ and the sound speed
+       * \f$A(\rho)\f$ of a barotropic system.
+       */
+      static std::pair<Number, Number> pressure_law(const View &view,
+                                                    const Number rho)
+      {
+        if constexpr (Concept::HasFullPressure<View>)
+          return {view.full_pressure(rho), view.full_speed_of_sound(rho)};
+        else
+          return {view.beos_pressure(rho), view.beos_speed_of_sound(rho)};
+      }
+
+
       /**
        * Solve \f$P(\rho) = P(1) + \pi\f$ for the pressure law \f$P\f$ of a
        * barotropic system with Newton's method.
@@ -152,11 +170,11 @@ namespace ryujin
         constexpr Number tolerance =
             100. * std::numeric_limits<Number>::epsilon();
 
-        const Number p_target = view.beos_pressure(Number(1.)) + pi;
+        const Number p_target = pressure_law(view, Number(1.)).first + pi;
         Number rho = Number(1.);
         for (unsigned int k = 0;; ++k) {
-          const Number a = view.beos_speed_of_sound(rho);
-          const Number update = (view.beos_pressure(rho) - p_target) / (a * a);
+          const auto [p, a] = pressure_law(view, rho);
+          const Number update = (p - p_target) / (a * a);
           rho -= update;
           if (std::abs(update) <= tolerance * rho)
             return rho;

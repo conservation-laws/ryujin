@@ -235,8 +235,8 @@ namespace ryujin
         const unsigned int n_precomputed_values);
 
     /**
-     * Set up collocation_pattern() for a broken ansatz. Internally used in
-     * prepare().
+     * Set up collocation_pattern() for a discontinuous ansatz. Internally
+     * used in prepare().
      *
      * @note This method populates various OfflineData internal data structures.
      */

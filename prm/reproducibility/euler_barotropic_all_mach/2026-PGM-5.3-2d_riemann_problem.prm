@@ -1,0 +1,80 @@
+##
+#
+# 2D Riemann problem at Mach number 1 without cutoff, Figure 5.3 of [1].
+#
+# Four constant states meet at the center of [0, 1]^2 and produce four
+# interacting shocks, with p = rho^1.4. The density is shown at t = 0.2 on
+# 200 x 200 elements.
+#
+# Schemes ("time stepping scheme", limiter "iterations"):
+#   IMEX(1,1):      imex 11,     0
+#   IMEX(3,3):      imex 33,     2
+#   GSA-IMEX(2,2):  gsa imex 22, 2
+#
+# All variants: python3 2026-PGM-run.py 2d_riemann
+#
+# [1] Pecoraro, Guermond, Maier, arXiv:2612.29640, 2026.
+#
+##
+
+subsection A - Scheduler
+  set basename          = 2d_riemann
+  set final time        = 0.2
+  set timer granularity = 0.2
+  set tasks             = quantities
+  set max cycles        = 0
+  set align time steps  = true
+end
+subsection B - Equation
+  set dimension                     = 2
+  set equation                      = euler barotropic all mach
+  set barotropic equation of state  = isentropic
+end
+subsection C - Discretization
+  set finite element ansatz        = dG Q1
+  set geometry                     = rectangular domain
+  set mesh refinement              = 0
+  set mesh type                    = parallel distributed
+  subsection rectangular domain
+    set position bottom left      = 0, 0
+    set position top right        = 1, 1
+    set subdivisions x            = 200
+    set boundary condition left   = do nothing
+    set boundary condition right  = do nothing
+    set subdivisions y            = 200
+    set boundary condition bottom = do nothing
+    set boundary condition top    = do nothing
+  end
+end
+subsection E - InitialValues
+  set configuration = four state contrast
+  set direction     = 1, 0
+  set position      = .5, .5
+  subsection four state contrast
+    set primitive state bottom left  = .138, 1.206, 1.206
+    set primitive state bottom right = .5323, 0., 1.206
+    set primitive state top left     = .5323, 1.206, 0.
+    set primitive state top right    = 1.5, 0., 0.
+  end
+end
+subsection F - HyperbolicModule
+  set limit at dirichlet boundaries = true
+  subsection indicator
+    set evc factor = 1
+  end
+  subsection limiter
+    set iterations        = 2
+    set relaxation factor = 4
+  end
+end
+subsection H - TimeIntegrator
+  set time stepping scheme     = gsa imex 22
+  set cfl min                  = 0.45
+  set cfl max                  = 0.45
+  set cfl recovery strategy    = cruise control
+end
+subsection J - Quantities
+	set interior manifolds           = interior : 0. : instantaneous
+  set quantities                   = rho, m_1, m_2
+end
+

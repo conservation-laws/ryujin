@@ -116,7 +116,7 @@ namespace ryujin
       RYUJIN_SETUP_TIMER_SCOPE("offline data 1.3 topology - SIMD sparsity");
       create_partitioner_and_simd_sparsity(
           dynamic_sparsity_pattern, problem_dimension, n_precomputed_values);
-      if (this->have_broken_ansatz_)
+      if (this->have_discontinuous_ansatz_)
         create_collocation_pattern();
     }
     {

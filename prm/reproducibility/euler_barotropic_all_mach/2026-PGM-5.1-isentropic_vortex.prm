@@ -1,0 +1,111 @@
+##
+#
+# Isentropic vortex, Figure 5.1 of [1].
+#
+# The isentropic vortex with strength beta = 5 is advected with velocity
+# (1, 1) on [-10, 10]^2 until t = 1, with p = rho^1.4 and Dirichlet boundary
+# conditions given by the exact solution. The coarsest mesh has 32 x 32
+# elements.
+#
+# Convergence rates in rho and m as a function of the cutoff. Set "a max" to
+# 0, 0.05, ..., 1.5 and "mesh refinement" to 0, ..., 3. The figure shows the
+# rates between levels 2 and 3.
+#
+# Schemes ("time stepping scheme", limiter "iterations"):
+#   IMEX(1,1):      imex 11,     0
+#   IMEX(3,3):      imex 33,     2
+#   GSA-IMEX(2,2):  gsa imex 22, 2
+#
+# All variants: python3 2026-PGM-run.py vortex
+#
+# [1] Pecoraro, Guermond, Maier, arXiv:2612.29640, 2026.
+#
+##
+
+subsection A - Scheduler
+  set basename          = isentropic_vortex
+
+  set align time steps  = true
+
+  set tasks             = error evaluation
+
+  set final time        = 1.0
+  set timer granularity = 1.0
+end
+
+
+subsection B - Equation
+  set dimension                    = 2
+  set equation                     = euler barotropic all mach
+  set barotropic equation of state = isentropic
+
+  subsection cutoff
+    set a max       = 0.5
+    set mach number = 1
+  end
+
+  subsection isentropic
+    set gamma = 1.4
+    set k     = 1
+  end
+end
+
+
+subsection C - Discretization
+  set finite element ansatz = dG Q1
+
+  set geometry              = rectangular domain
+  set mesh refinement       = 0
+
+  subsection rectangular domain
+    set position bottom left      = -10, -10
+    set position top right        =  10,  10
+    set subdivisions x            = 32
+    set subdivisions y            = 32
+
+    set boundary condition bottom = dirichlet
+    set boundary condition left   = dirichlet
+    set boundary condition right  = dirichlet
+    set boundary condition top    = dirichlet
+  end
+end
+
+
+subsection E - InitialValues
+  set configuration = isentropic vortex
+  set direction     = 1, 1
+  set position      = 0, 0
+
+  subsection isentropic vortex
+    set advection velocity = 1.41421356237310
+    set beta               = 5
+    set gamma              = 1.4
+  end
+end
+
+
+subsection F - HyperbolicModule
+  subsection indicator
+    set evc factor = 0
+  end
+
+  subsection limiter
+    set iterations        = 2
+    set relaxation factor = 4
+  end
+end
+
+
+subsection H - TimeIntegrator
+  set cfl min               = 0.10
+  set cfl max               = 0.10
+  set cfl recovery strategy = none
+  set time stepping scheme  = gsa imex 22
+end
+
+
+subsection K - ErrorEvaluation
+  set error normalize  = true
+  set error norms      = Linf, L1, L2
+  set error quantities = rho, m_1, m_2
+end

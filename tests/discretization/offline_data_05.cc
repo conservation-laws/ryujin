@@ -21,7 +21,7 @@
 #include <vector>
 
 //
-// Test the collocation pattern of the broken ansatz: every row is a
+// Test the collocation pattern of a discontinuous ansatz: every row is a
 // degree of freedom of the continuous finite element space and holds all
 // collocated degrees of freedom of the ansatz. We average a vector over
 // collocated degrees of freedom: for every row we gather the mass weighted
@@ -156,4 +156,6 @@ int main(int argc, char *argv[])
   test<2>("broken Q2");
   test<3>("broken Q1");
   test<2>("broken Q1", hanging);
+  test<2>("dG Q1");
+  test<3>("dG Q1");
 }

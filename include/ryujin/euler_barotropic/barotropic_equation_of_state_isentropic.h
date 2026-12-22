@@ -52,6 +52,13 @@ namespace ryujin
         return std::sqrt(gamma_ * k_ * std::pow(rho, gamma_ - 1.));
       }
 
+      std::array<double, 3> thermodynamic_quantities(double rho) const final
+      {
+        const double r = std::pow(rho, gamma_ - 1.);
+        return {
+            k_ / (gamma_ - 1) * r, k_ * r * rho, std::sqrt(gamma_ * k_ * r)};
+      }
+
     private:
       double k_;
       double gamma_;

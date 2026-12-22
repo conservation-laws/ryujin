@@ -599,8 +599,28 @@ namespace ryujin
         dealii::ExcMessage("Postprocessed quantities cannot be extracted at "
                            "individual points."));
 
-    /* Every selected quantity is a value, thus components == quantities: */
     using MemorySpace = selected_memory_space_t;
+
+    /*
+     * The indices refer to the finite element space of the ansatz. A
+     * dynamic state stored in another space (such as a continuous
+     * potential with a discontinuous ansatz) cannot be read at them:
+     */
+    const auto ansatz_size = offline_data_->scalar_partitioner()->size();
+    for (const auto &[section, index] : selection.components) {
+      if (Section(section) != Section::dynamic_state)
+        continue;
+      const auto &vector = state_vector.dynamic_state[index];
+      copy_to_memory_space<MemorySpace>(vector);
+      AssertThrow(
+          vector.template deal_ii_vector<MemorySpace>().size() == ansatz_size,
+          dealii::ExcMessage("A component of the dynamic state that is not "
+                             "stored in the finite element space of the "
+                             "ansatz cannot be extracted at individual "
+                             "points."));
+    }
+
+    /* Every selected quantity is a value, thus components == quantities: */
     Components<MemorySpace> reader_components("postprocessor_components");
     const auto read =
         reader<MemorySpace>(selection, state_vector, reader_components);
