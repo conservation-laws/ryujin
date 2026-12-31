@@ -110,7 +110,7 @@ namespace ryujin
                   dashboard_settings_->music,
                   "Music played while the terminal dashboard is drawn "
                   "(requires ryujin compiled with miniaudio): none, ryujin, "
-                  "matthias, jordan, wyatt");
+                  "matthias, jordan, wyatt, chris");
 
     add_parameter("dashboard glass",
                   dashboard_settings_->glass,

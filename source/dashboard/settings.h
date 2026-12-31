@@ -210,6 +210,12 @@ namespace ryujin
      * eighties, for the forest at night of DashboardAnimation::jordan.
      */
     jordan,
+
+    /**
+     * An original slow waltz for reading by the fireplace at night, for
+     * the living room of DashboardAnimation::chris.
+     */
+    chris,
   };
 } // namespace ryujin
 
@@ -252,7 +258,8 @@ DECLARE_ENUM(ryujin::DashboardMusic,
                   {ryujin::DashboardMusic::ryujin, "ryujin"},
                   {ryujin::DashboardMusic::matthias, "matthias"},
                   {ryujin::DashboardMusic::jordan, "jordan"},
-                  {ryujin::DashboardMusic::wyatt, "wyatt"}, ));
+                  {ryujin::DashboardMusic::wyatt, "wyatt"},
+                  {ryujin::DashboardMusic::chris, "chris"}, ));
 #endif
 
 namespace ryujin
