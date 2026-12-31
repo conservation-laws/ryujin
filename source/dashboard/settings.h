@@ -169,6 +169,11 @@ namespace ryujin
      * forest floor.
      */
     jordan,
+
+    /**
+     * A cat on a table that plays with a ball of yarn.
+     */
+    chris,
   };
 
 
@@ -239,7 +244,8 @@ DECLARE_ENUM(ryujin::DashboardAnimation,
                   {ryujin::DashboardAnimation::matthias, "matthias"},
                   {ryujin::DashboardAnimation::eric, "eric"},
                   {ryujin::DashboardAnimation::jordan, "jordan"},
-                  {ryujin::DashboardAnimation::wyatt, "wyatt"}, ));
+                  {ryujin::DashboardAnimation::wyatt, "wyatt"},
+                  {ryujin::DashboardAnimation::chris, "chris"}, ));
 
 DECLARE_ENUM(ryujin::DashboardMusic,
              LIST({ryujin::DashboardMusic::none, "none"},
