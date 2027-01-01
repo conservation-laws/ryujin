@@ -72,6 +72,10 @@ namespace ryujin
       float vibrato = 0.004f;
       float echo = 0.5f;
       float bass_level = 0.45f;
+      /* Scales the overtones of the lead and the arpeggio, 0 is a sine: */
+      float brightness = 1.f;
+      /* How much longer the notes of the bass and the arpeggio ring: */
+      float ring = 1.f;
     };
 
 
@@ -278,6 +282,64 @@ namespace ryujin
     };
 
 
+    /*
+     * DashboardMusic::chris: a slow waltz for reading by the fireplace at
+     * night, at 72 beats per minute in F major, with a soft, flute-like
+     * lead over a gently rolling accompaniment, and no drums.
+     */
+    /* clang-format off */
+    constexpr std::array<Bar, 32> chris_bars{{
+        {"F4 A4 C5 E5",   "C5 - - - - - A4 - - - C5 -"},    /* Fmaj7 */
+        {"D4 F4 A4 C5",   "D5 - - - - - - - C5 - - -"},     /* Dm7 */
+        {"A#3 D4 F4 G4",  "A#4 - - - - - D5 - - - C5 -"},   /* Bb6 */
+        {"C4 E4 G4 A#4",  "G4 - - - - - - - - - . ."},      /* C7 */
+        {"F4 A4 C5 E5",   "A4 - - - - - C5 - - - F5 -"},    /* Fmaj7 */
+        {"A3 C4 E4 G4",   "E5 - - - - - - - C5 - - -"},     /* Am7 */
+        {"G4 A#4 D5 F5",  "D5 - - - C5 - - - A#4 - - -"},   /* Gm7 */
+        {"C4 E4 G4 A#4",  "C5 - - - - - - - - - . ."},      /* C7 */
+        {"F4 A4 C5 E5",   "C5 - - - - - A4 - - - C5 -"},    /* Fmaj7 */
+        {"D4 F4 A4 C5",   "D5 - - - - - - - F5 - - -"},     /* Dm7 */
+        {"A#3 D4 F4 G4",  "F5 - - - - - D5 - - - A#4 -"},   /* Bb6 */
+        {"A#3 C#4 F4 G4", "C#5 - - - - - - - A#4 - - -"},   /* Bbm6 */
+        {"A3 C4 E4 G4",   "C5 - - - - - A4 - - - G4 -"},    /* Am7 */
+        {"D4 F#4 A4 C5",  "A4 - - - - - - - F#4 - - -"},    /* D7 */
+        {"G4 A#4 D5 F5",  "A#4 - - - A4 - - - G4 - - -"},   /* Gm7 */
+        {"C4 E4 G4 A#4",  "E4 - - - G4 - - - A#4 - - -"},   /* C7 */
+        {"A#3 D4 F4 A4",  "D5 - - - - - F5 - - - A5 -"},    /* Bbmaj7 */
+        {"C4 E4 G4 A#4",  "G5 - - - - - - - E5 - - -"},     /* C7 */
+        {"A3 C4 E4 G4",   "E5 - - - - - C5 - - - E5 -"},    /* Am7 */
+        {"D4 F4 A4 C5",   "D5 - - - - - - - - - . ."},      /* Dm7 */
+        {"G4 A#4 D5 F5",  "D5 - - - - - A#4 - - - D5 -"},   /* Gm7 */
+        {"C4 E4 G4 A#4",  "C5 - - - - - - - A#4 - - -"},    /* C7 */
+        {"F4 A4 C5 E5",   "A4 - - - - - - - - - . ."},      /* Fmaj7 */
+        {"C4 E4 G4 A#4",  ". . . . G4 - - - A4 - A#4 -"},   /* C7 */
+        {"F4 A4 C5 E5",   "C5 - - - - - A4 - - - C5 -"},    /* Fmaj7 */
+        {"D4 F4 A4 C5",   "D5 - - - - - - - C5 - - -"},     /* Dm7 */
+        {"A#3 D4 F4 G4",  "A#4 - - - - - D5 - - - F5 -"},   /* Bb6 */
+        {"A#3 C#4 F4 G4", "C#5 - - - - - - - A#4 - - -"},   /* Bbm6 */
+        {"F4 A4 C5 D5",   "C5 - - - - - A4 - - - F4 -"},    /* F6 */
+        {"G4 A#4 D5 F5",  "G4 - - - - - A4 - - - A#4 -"},   /* Gm7 */
+        {"C4 E4 G4 A#4",  "G4 - - - - - - - E4 - - -"},     /* C7 */
+        {"F4 A4 C5 D5",   "F4 - - - - - - - - - . ."},      /* F6 */
+    }};
+    /* clang-format on */
+
+    constexpr Tune chris_tune{
+        .tempo = 72.f,
+        .bars = chris_bars,
+        .bass = "0...........",
+        .arpeggio = "0.1.2.3.2.1.",
+        .kick = "............",
+        .snare = "............",
+        .hihat = "............",
+        .lead_ratio = 1.f,
+        .steps_per_bar = 12,
+        .vibrato = 0.003f,
+        .brightness = 0.35f,
+        .ring = 3.f,
+    };
+
+
     /* The tune of @p music, null for DashboardMusic::none: */
     const Tune *find_tune(DashboardMusic music)
     {
@@ -292,6 +354,8 @@ namespace ryujin
         return &wyatt_tune;
       case DashboardMusic::jordan:
         return &jordan_tune;
+      case DashboardMusic::chris:
+        return &chris_tune;
       }
       __builtin_unreachable();
     }
@@ -412,35 +476,36 @@ namespace ryujin
 
     constexpr float two_pi = 2.f * std::numbers::pi_v<float>;
 
-    float bass(const Voice &v)
+    float bass(const Voice &v, float ring)
     {
       const float t = v.time;
       const float phase = two_pi * v.frequency * t;
       const float index = 0.6f + 2.5f * std::exp(-15.f * t);
-      const float envelope = std::min(t / 0.003f, 1.f) * std::exp(-5.f * t);
+      const float envelope =
+          std::min(t / 0.003f, 1.f) * std::exp(-5.f * t / ring);
       return envelope * v.release(40.f) *
              std::sin(phase + index * std::sin(phase));
     }
 
-    float lead(const Voice &v, float ratio, float depth)
+    float lead(const Voice &v, float ratio, float depth, float brightness)
     {
       const float t = v.time;
       const float vibrato = std::clamp((t - 0.3f) / 0.3f, 0.f, 1.f) * depth *
                             v.frequency / 5.5f * std::sin(two_pi * 5.5f * t);
       const float phase = two_pi * v.frequency * t + vibrato;
-      const float index = 1.f + 1.5f * std::exp(-6.f * t);
+      const float index = brightness * (1.f + 1.5f * std::exp(-6.f * t));
       const float envelope =
           std::min(t / 0.01f, 1.f) * (0.75f + 0.25f * std::exp(-4.f * t));
       return envelope * v.release(12.f) *
              std::sin(phase + index * std::sin(ratio * phase));
     }
 
-    float arpeggio(const Voice &v)
+    float arpeggio(const Voice &v, float brightness, float ring)
     {
       const float t = v.time;
       const float phase = two_pi * v.frequency * t;
-      const float index = 1.5f * std::exp(-10.f * t);
-      return std::exp(-12.f * t) * v.release(20.f) *
+      const float index = brightness * 1.5f * std::exp(-10.f * t);
+      return std::exp(-12.f * t / ring) * v.release(20.f) *
              std::sin(phase + index * std::sin(2.f * phase));
     }
 
@@ -522,19 +587,19 @@ namespace ryujin
           const float hiss = 0.5f * (noise_ - previous);
 
           /* The lead with a dotted eighth echo: */
-          const float lead_line =
-              lead_.sound(lead, tune_.lead_ratio, tune_.vibrato);
+          const float lead_line = lead_.sound(
+              lead, tune_.lead_ratio, tune_.vibrato, tune_.brightness);
           float &echo_sample = echo_[echo_position_];
           echo_position_ = (echo_position_ + 1) % echo_.size();
           const float delayed = echo_sample;
           echo_sample = lead_line + 0.4f * delayed;
 
-          const float mix = tune_.bass_level * bass_.sound(bass) +
-                            0.28f * (lead_line + tune_.echo * delayed) +
-                            0.10f * arpeggio_.sound(arpeggio) +
-                            0.60f * kick_.sound(kick) +
-                            0.30f * snare_.sound(snare, noise_) +
-                            0.12f * hihat_.sound(hihat, hiss);
+          const float mix =
+              tune_.bass_level * bass_.sound(bass, tune_.ring) +
+              0.28f * (lead_line + tune_.echo * delayed) +
+              0.10f * arpeggio_.sound(arpeggio, tune_.brightness, tune_.ring) +
+              0.60f * kick_.sound(kick) + 0.30f * snare_.sound(snare, noise_) +
+              0.12f * hihat_.sound(hihat, hiss);
           output[k] = 0.3f * std::tanh(mix);
 
           for (auto *voices :
@@ -558,10 +623,12 @@ namespace ryujin
           hihat_.trigger();
 
         if (const int note = chord_tone(chord, tune_.bass[i]); note != rest)
-          bass_.trigger(frequency(note - 24), 0.8f * step_seconds_);
+          bass_.trigger(frequency(note - 24),
+                        0.8f * tune_.ring * step_seconds_);
 
         if (const int note = chord_tone(chord, tune_.arpeggio[i]); note != rest)
-          arpeggio_.trigger(frequency(note - 12), 0.5f * step_seconds_);
+          arpeggio_.trigger(frequency(note - 12),
+                            0.5f * tune_.ring * step_seconds_);
 
         const auto [note, steps] = melody_[position_ % melody_.size()];
         if (note >= 0)

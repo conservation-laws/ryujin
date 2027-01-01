@@ -3267,6 +3267,845 @@ namespace ryujin::animation
       std::vector<Puff> smoke_;
       std::vector<Animal> animals_;
     };
+
+
+    /**
+     * A cat that lies on a table and plays with a ball of yarn, its tail
+     * hanging off the edge of the table. The cat bats the ball across the
+     * table, watches it roll, and pulls it back by the thread.
+     *
+     * The table stands in a living room, next to a fireplace, with an
+     * armchair and a side table with a cup of coffee, side by side on a wide
+     * stage, and behind the cat on a narrow one. Two windows look out on
+     * the night sky, one on either side of the dashboard, with a bookshelf
+     * centered underneath the left one, and a potted tree underneath the
+     * right one. If there is no wall for both, there is a single window in
+     * the room, and the bookshelf and the tree stand in the corners.
+     *
+     * The whole room is drawn on the stage, standing on its bottom row, and
+     * the dashboard covers a part of it if there is not enough space below.
+     *
+     * The scene is drawn in pixels, two per cell, one above the other,
+     * with half blocks, and scaled up to fill the space underneath the
+     * dashboard.
+     */
+    class LivingRoom final : public Animation
+    {
+    public:
+      void draw(Stage &stage) override
+      {
+        place(stage);
+        place_windows(stage);
+        decorate(stage);
+        plant();
+        fill_bookshelf();
+        frame_.clear();
+        compose(stage);
+      }
+
+      void step(Stage &stage) override
+      {
+        ++time_;
+        play();
+
+        if (blink_ > 0)
+          --blink_;
+        else if (chance(0.03))
+          blink_ = 2;
+
+        compose(stage);
+      }
+
+    private:
+      using Color = ftxui::Color;
+
+      /*
+       * The cat waits, lifts its paw, and strikes; the ball rolls away, and
+       * the cat pulls it back:
+       */
+      enum class Phase : std::uint8_t { wait, lift, strike, roll, pull };
+
+      /*
+       * An arrangement of the room in pixels, before scaling: its size, the
+       * height without the wall above the furniture, the row where the floor
+       * begins, the top left corner of the scene with the cat, the bottom
+       * left corners of the furniture, and the window:
+       */
+      struct Layout {
+        int width;
+        int height;
+        int body;
+        int floor;
+        Cell cat;
+        Cell chair;
+        Cell side_table;
+        Cell fireplace;
+        ftxui::Box window;
+      };
+
+      /* The size of the scene with the cat in pixels, before scaling: */
+      static constexpr int scene_width = 52;
+      static constexpr int scene_height = 22;
+
+      /*
+       * The arrangements, from wide to narrow: side by side with the
+       * fireplace in the center, side by side, and in two rows:
+       */
+      static constexpr std::array<Layout, 3> layouts = {{
+          {.width = 126,
+           .height = 38,
+           .body = 24,
+           .floor = 33,
+           .cat = {0, 14},
+           .chair = {83, 35},
+           .side_table = {74, 35},
+           .fireplace = {52, 34},
+           .window = {22, 39, 1, 13}},
+          {.width = 100,
+           .height = 38,
+           .body = 24,
+           .floor = 33,
+           .cat = {0, 14},
+           .chair = {83, 35},
+           .side_table = {74, 35},
+           .fireplace = {52, 34},
+           .window = {22, 39, 1, 13}},
+          {.width = 56,
+           .height = 60,
+           .body = 48,
+           .floor = 34,
+           .cat = {2, 36},
+           .chair = {39, 36},
+           .side_table = {6, 36},
+           .fireplace = {17, 35},
+           .window = {19, 36, 0, 12}},
+      }};
+
+      /* The size of the fireplace in pixels, and its opening: */
+      static constexpr int fireplace_width = 22;
+      static constexpr int fireplace_height = 22;
+      static constexpr int opening_width = 12;
+      static constexpr int opening_height = 13;
+
+      /* The width of the bookshelf, and the height of a shelf in pixels: */
+      static constexpr int bookshelf_width = 20;
+      static constexpr int shelf_height = 8;
+
+      /* The width of the tree, and its largest height in pixels: */
+      static constexpr int tree_width = 19;
+      static constexpr int tree_height = 33;
+
+      /* The largest scale of the scene: */
+      static constexpr int max_scale = 4;
+
+      /* The left edge of the table, and the pixel row of its top: */
+      static constexpr int table_x = 6;
+      static constexpr int table_y = 13;
+
+      /* The column of the cat, and of the paw that holds the thread: */
+      static constexpr int cat_x = 7;
+      static constexpr int paw_x = 32;
+
+      /* The radius of the ball, and the columns its center rolls between: */
+      static constexpr double ball_radius = 3.4;
+      static constexpr double ball_home = 36.;
+      static constexpr double ball_end = scene_width - 5.;
+
+      /* clang-format off */
+      /*
+       * The cat without its tail and front legs, facing right: 'o' fur, 'd'
+       * stripes, 'b' light fur, 'e' eyes, 'n' nose, and '.' is transparent:
+       */
+      static constexpr std::array<std::string_view, 12> cat_ = {
+          "..................o....o..",
+          "..................oo..oo..",
+          "..................ooddoo..",
+          ".................oooddooo.",
+          ".................ooeooeoo.",
+          ".................oobnnboo.",
+          "......oooooooo....obbbbo..",
+          "...ooodoodoodoooooooooo...",
+          "..ooodoodoodooodooobbb....",
+          ".oooodoodoodoodooobbbb....",
+          ".ooooooooooooooooobbbo....",
+          "..ooobbbbbbbbbbbooooooo..."};
+
+      /* An armchair: 'u' upholstery, 'v' its folds, 'w' arms, 't' legs: */
+      static constexpr std::array<std::string_view, 18> chair_ = {
+          "...uuuuuuuuuuu...",
+          "..uuuuuuuuuuuuu..",
+          "..uuuvuuuuuvuuu..",
+          "..uuuuuuuuuuuuu..",
+          "..uuuuuuvuuuuuu..",
+          "..uuuuuuuuuuuuu..",
+          "..uuuvuuuuuvuuu..",
+          ".wwuuuuuuuuuuuww.",
+          "wwwwuuuuuuuuuwwww",
+          "wwwwvvvvvvvvvwwww",
+          "wwwvuuuuuuuuuvwww",
+          "wwwvuuuuuuuuuvwww",
+          "wwwvvvvvvvvvvvwww",
+          "wwwvuuuuuuuuuvwww",
+          "wwwvuuuuuuuuuvwww",
+          "vvvvvvvvvvvvvvvvv",
+          ".tt...........tt.",
+          ".tt...........tt."};
+
+      /* A side table with a cup, 'p' porcelain, of coffee, 'k': */
+      static constexpr std::array<std::string_view, 15> side_table_ = {
+          ".kkkkk...",
+          ".ppppppp.",
+          ".ppppp.p.",
+          ".ppppppp.",
+          "..ppp....",
+          "ttttttttt",
+          ".sssssss.",
+          "....s....",
+          "....s....",
+          "....s....",
+          "....s....",
+          "....s....",
+          "....s....",
+          "...sss...",
+          ".sssssss."};
+      /* clang-format on */
+
+      static Color role_color(char role)
+      {
+        const auto &theme = dashboard::theme;
+        const auto fur =
+            theme.heat[std::min<std::size_t>(2, theme.heat.size() - 1)];
+        const auto black = Color::RGB(0, 0, 0);
+        switch (role) {
+        case 'u':
+          return Color::Interpolate(0.4f, theme.highlight, black);
+        case 'v':
+          return Color::Interpolate(0.7f, theme.highlight, black);
+        case 'w':
+          return Color::Interpolate(0.25f, theme.highlight, black);
+        case 't':
+          return brown;
+        case 's':
+          return Color::Interpolate(0.4f, brown, theme.track);
+        case 'k':
+          return Color::RGB(70, 40, 20);
+        case 'p':
+          return Color::RGB(235, 230, 220);
+        case 'd':
+          return Color::Interpolate(0.5f, fur, theme.track);
+        case 'b':
+          return Color::Interpolate(0.7f, fur, Color::RGB(255, 255, 255));
+        case 'e':
+        case 'n':
+          return Color::Interpolate(0.8f, fur, black);
+        default:
+          return fur;
+        }
+      }
+
+      /*
+       * Place the room on the bottom of the stage, in the widest arrangement
+       * that fits the stage, whether or not the dashboard covers a part of
+       * it. If it does, move the dashboard to the top:
+       */
+      void place(Stage &stage)
+      {
+        const auto &box = stage.dashboard;
+        const int width = stage.screen.dimx();
+        const int height = stage.screen.dimy();
+        const int free_rows = height - 1 - box.y_max;
+
+        const auto it = std::ranges::find_if(
+            layouts, [&](const Layout &l) { return l.width <= width; });
+        const auto &l = it != layouts.end() ? *it : layouts.back();
+        layout_ = &l;
+        scale_ = std::clamp(
+            std::min(width / l.width, 2 * free_rows / l.height), 1, max_scale);
+        origin_ = {(width - scale_ * l.width) / 2,
+                   height - scale_ * l.height / 2};
+
+        if (box.x_min <= box.x_max && box.y_min > 0 && 2 * free_rows < l.body)
+          stage.shift = {0, -box.y_min};
+      }
+
+      /*
+       * Hang two windows symmetrically on the wall to the left and right of
+       * the dashboard. If the wall is narrow, the dashboard covers a part of
+       * them. Without a dashboard, or with one
+       * that covers the stage like glass, hang them near the edges:
+       */
+      void place_windows(const Stage &stage)
+      {
+        window_scale_ = 0;
+        const auto &box = stage.dashboard;
+        const int width = stage.screen.dimx();
+        const bool bare = box.x_min > box.x_max;
+        const int margin =
+            bare ? 3 * width / 20 : std::min(box.x_min, width - 1 - box.x_max);
+        if (margin < (bare ? 18 : 6))
+          return;
+
+        const int scale = std::clamp(margin / 22, 1, max_scale);
+        const int w = std::clamp(margin / scale - 2, 16, 28) / 2 * 2;
+        const int h = w * 5 / 4;
+
+        /* The wall ends at the floor, or at the end of the dashboard: */
+        const int wall = 2 * origin_.second + layout_->floor * scale_;
+        const int top = bare ? 0 : 2 * box.y_min;
+        const int bottom = bare ? 2 * wall / 3 : 2 * (box.y_max + 1);
+        if (h * scale > bottom - top)
+          return;
+
+        window_scale_ = scale;
+        window_size_ = {w, h};
+        const int gap = std::max(1, (margin - w * scale) / 2);
+        const int y = (top + bottom - h * scale) / 2;
+        const int left = (bare ? 0 : box.x_min - margin) + gap;
+        const int right =
+            (bare ? width : box.x_max + 1 + margin) - gap - w * scale;
+        windows_ = {{{left, y}, {right, y}}};
+      }
+
+      /*
+       * Paint the wall and the floor of the whole stage, two pixels per
+       * cell, with the glow of the fire on them:
+       */
+      void decorate(const Stage &stage)
+      {
+        room_.clear();
+
+        const auto black = Color::RGB(0, 0, 0);
+        const auto wall =
+            Color::Interpolate(0.35f, dashboard::theme.track, black);
+        const auto stripe =
+            Color::Interpolate(0.5f, dashboard::theme.track, black);
+        const auto board = Color::Interpolate(0.45f, brown, black);
+        const auto plank = Color::Interpolate(0.65f, brown, black);
+        const auto gap = Color::Interpolate(0.75f, brown, black);
+        const auto rug = Color::Interpolate(0.55f, dashboard::theme.bad, black);
+        const auto fringe =
+            Color::Interpolate(0.35f, dashboard::theme.bad, black);
+
+        const auto &l = *layout_;
+        const auto down = [this](int a) {
+          return int(std::floor(double(a) / scale_));
+        };
+        for (int row = 0; row < 2 * stage.screen.dimy(); ++row)
+          for (int column = 0; column < stage.screen.dimx(); ++column) {
+            /* The pixel of the scene, also beyond its edges: */
+            const int x = down(column - origin_.first);
+            const int y = down(row - 2 * origin_.second);
+
+            auto color = wall;
+            if (y >= l.floor) {
+              /* Planks with staggered joints, and a rug under the cat: */
+              const int n = (y - l.floor) / 3;
+              const bool joint = (x + 1000 * scene_width + 11 * n) % 26 == 0;
+              color = (y - l.floor) % 3 == 2 || joint ? gap : plank;
+              const int left = l.cat.first + table_x - 2;
+              const int right = l.cat.first + scene_width - 2;
+              const int bottom = l.cat.second + scene_height - 1;
+              if (x >= left && x <= right && y >= bottom - 1 && y <= bottom + 1)
+                color = x <= left + 1 || x >= right - 1 ? fringe : rug;
+            } else if (y == l.floor - 1) {
+              color = board;
+            } else if ((x + 1000 * scene_width) % 8 < 2) {
+              color = stripe;
+            }
+
+            const double dx = x - l.fireplace.first - fireplace_width / 2.;
+            const double dy = y - l.fireplace.second + opening_height / 2.;
+            const double glow = 1. - std::hypot(dx, 1.3 * dy) / 42.;
+            if (glow > 0.)
+              color = Color::Interpolate(
+                  float(0.35 * glow), color, Color::RGB(255, 130, 50));
+            room_.push_back(color);
+          }
+      }
+
+      /* Advance the game with the ball by one step: */
+      void play()
+      {
+        const auto enter = [this](Phase phase, int timer) {
+          phase_ = phase;
+          timer_ = timer;
+        };
+
+        --timer_;
+        switch (phase_) {
+        case Phase::wait:
+          if (timer_ <= 0)
+            enter(Phase::lift, 4 + pick(8));
+          break;
+        case Phase::lift:
+          if (timer_ <= 0) {
+            enter(Phase::strike, 2);
+            speed_ = 0.7 + 0.1 * pick(6);
+          }
+          break;
+        case Phase::strike:
+        case Phase::roll:
+          /* The ball slows down, and stops at the end of the table: */
+          ball_ = std::min(ball_ + speed_, ball_end);
+          speed_ *= 0.93;
+          if (phase_ == Phase::strike && timer_ <= 0)
+            enter(Phase::roll, 0);
+          else if (phase_ == Phase::roll && (speed_ < 0.1 || ball_ >= ball_end))
+            enter(Phase::pull, 8 + pick(10));
+          break;
+        case Phase::pull:
+          /* Watch the ball for a moment, then pull in short tugs: */
+          if (timer_ <= 0 && timer_ % 6 > -4)
+            ball_ = std::max(ball_ - 0.5, ball_home);
+          if (ball_ <= ball_home)
+            enter(Phase::wait, 5 + pick(20));
+          break;
+        }
+      }
+
+      /* Compose the scene in pixels, scale it up, and paint the changes: */
+      void compose(Stage &stage)
+      {
+        Canvas canvas(stage);
+        /* The pixels of the scene, relative to the corner @p at: */
+        const auto &layout = *layout_;
+        std::vector<std::optional<Color>> pixels(layout.width * layout.height);
+        Cell at = {0, 0};
+        const auto set = [&](int x, int y, Color color) {
+          x += at.first;
+          y += at.second;
+          if (x >= 0 && x < layout.width && y >= 0 && y < layout.height)
+            pixels[y * layout.width + x] = color;
+        };
+        const auto block = [&](int x0, int x1, int y0, int y1, Color color) {
+          for (int y = y0; y <= y1; ++y)
+            for (int x = x0; x <= x1; ++x)
+              set(x, y, color);
+        };
+
+        /* Draw @p rows with their bottom left corner at @p corner: */
+        const auto sprite = [&](const auto &rows, Cell corner) {
+          at = {corner.first, corner.second - int(rows.size()) + 1};
+          for (int y = 0; y < int(rows.size()); ++y)
+            for (int x = 0; x < int(rows[y].size()); ++x)
+              if (rows[y][x] != '.')
+                set(x, y, role_color(rows[y][x]));
+        };
+
+        if (window_scale_ == 0)
+          window(layout.window, true, set, block);
+        sprite(chair_, layout.chair);
+        sprite(side_table_, layout.side_table);
+
+        /* Steam above the coffee, fading as it rises: */
+        for (int k = 0; k < 4; ++k)
+          if ((time_ / 3 + k) % 4 != 0)
+            set(3 + nearest(std::sin(0.3 * time_ + 1.2 * k)),
+                -2 - k,
+                Color::Interpolate(0.35f + 0.15f * k,
+                                   role_color('p'),
+                                   dashboard::theme.track));
+
+        at = {layout.fireplace.first,
+              layout.fireplace.second - fireplace_height + 1};
+        fireplace(set, block);
+
+        at = layout.cat;
+        const auto fur = role_color('o');
+        const auto stripe = role_color('d');
+        const auto light = role_color('b');
+
+        /* The table, with its legs in the shade: */
+        const auto shadow =
+            Color::Interpolate(0.4f, brown, dashboard::theme.track);
+        for (const int x : {table_x + 3, scene_width - 5})
+          block(x, x + 1, table_y + 2, scene_height - 1, shadow);
+        block(table_x, scene_width - 1, table_y, table_y, brown);
+        block(table_x, scene_width - 1, table_y + 1, table_y + 1, shadow);
+
+        /* The tail, over the edge of the table, swinging at its tip: */
+        block(table_x - 1, cat_x + 2, table_y - 2, table_y - 1, fur);
+        const int length = scene_height - 1 - table_y;
+        for (int k = 0; k < length; ++k) {
+          const double swing =
+              2.5 * k / length * std::sin(0.25 * time_ - 0.25 * k);
+          const int x = nearest(table_x - 2 + swing);
+          const auto color = k >= length - 2 ? light
+                             : k % 3 == 2    ? stripe
+                                             : fur;
+          block(x, x + 1, table_y - 1 + k, table_y - 1 + k, color);
+        }
+
+        /* The cat, now and then blinking: */
+        for (int y = 0; y < int(cat_.size()); ++y)
+          for (int x = 0; x < int(cat_[y].size()); ++x)
+            if (const char role = cat_[y][x]; role != '.')
+              set(cat_x + x,
+                  table_y - int(cat_.size()) + y,
+                  role_color(role == 'e' && blink_ > 0 ? 'd' : role));
+
+        /* The thread from the paw to the ball, slack unless pulled: */
+        const auto &theme = dashboard::theme;
+        const auto yarn = theme.animation[theme.animation.size() / 2];
+        const auto groove = Color::Interpolate(0.45f, yarn, theme.track);
+        const bool taut = phase_ == Phase::pull && timer_ <= 0;
+        for (int x = paw_x; x < nearest(ball_); ++x)
+          set(x, table_y - 1 - (!taut && x / 2 % 3 == 0), yarn);
+
+        /* The ball, its windings turning as it rolls: */
+        const double angle = (ball_ - ball_home) / ball_radius;
+        const int reach = int(ball_radius);
+        for (int dy = -reach; dy <= reach; ++dy)
+          for (int dx = -reach; dx <= reach; ++dx) {
+            if (dx * dx + dy * dy > ball_radius * ball_radius)
+              continue;
+            const double u = dx * std::cos(angle) + dy * std::sin(angle);
+            const double v = dy * std::cos(angle) - dx * std::sin(angle);
+            /* Two bundles of windings, at right angles to each other: */
+            const double w = u + v > 0. ? u - v : u + v;
+            set(nearest(ball_) + dx,
+                table_y - 1 - reach + dy,
+                nearest(w) % 3 == 0 ? groove : yarn);
+          }
+
+        /* The front legs: one holds the thread, the other bats the ball: */
+        const auto leg = [&](Cell from, Cell to) {
+          const int n = std::max(std::abs(to.first - from.first),
+                                 std::abs(to.second - from.second));
+          for (int k = 0; k <= n; ++k) {
+            const double t = double(k) / n;
+            const int x = nearest(std::lerp(from.first, to.first, t));
+            const int y = nearest(std::lerp(from.second, to.second, t));
+            block(x, x, y - 1, y, k >= n - 1 ? light : fur);
+          }
+        };
+        leg({cat_x + 18, table_y - 1}, {paw_x - 1, table_y - 1});
+        if (phase_ == Phase::lift)
+          leg({cat_x + 20, table_y - 3}, {paw_x + 1, table_y - 7});
+        else if (phase_ == Phase::strike)
+          leg({cat_x + 20, table_y - 3}, {paw_x + 2, table_y - 4});
+
+        /* The windows next to the dashboard, the moon in the right one: */
+        const int window_width = window_size_.first;
+        const int window_height = window_size_.second;
+        std::array<std::vector<std::optional<Color>>, 2> views;
+        for (int i = 0; window_scale_ > 0 && i < 2; ++i) {
+          views[i].resize(window_width * window_height);
+          const auto set = [&](int x, int y, Color color) {
+            views[i][y * window_width + x] = color;
+          };
+          const auto block = [&](int x0, int x1, int y0, int y1, Color color) {
+            for (int y = y0; y <= y1; ++y)
+              for (int x = x0; x <= x1; ++x)
+                set(x, y, color);
+          };
+          window(
+              {0, window_width - 1, 0, window_height - 1}, i == 1, set, block);
+        }
+
+        /* Scale up the pixels in front of the room, and pair them up: */
+        const int width = stage.screen.dimx();
+
+        /*
+         * The left ends of the bookshelf and the tree, centered underneath
+         * the windows, but inside the stage, or in the corners:
+         */
+        int bookshelf_x = scale_;
+        int tree_x = width - scale_ * tree_width;
+        if (window_scale_ > 0) {
+          const auto centered = [&](int i, int w) {
+            return windows_[i].first +
+                   (window_scale_ * window_width - scale_ * w) / 2;
+          };
+          bookshelf_x = std::max(0, centered(0, bookshelf_width));
+          tree_x = std::min(tree_x, centered(1, tree_width));
+        }
+
+        const auto find = [&](int column, int row) {
+          const int x = column - origin_.first;
+          const int y = row - 2 * origin_.second;
+          if (x >= 0 && x < scale_ * layout.width && y >= 0 &&
+              y < scale_ * layout.height)
+            if (const auto &color =
+                    pixels[y / scale_ * layout.width + x / scale_])
+              return *color;
+
+          /* The bookshelf and the tree, behind the scene: */
+          const auto prop = [&](const auto &colors, int w, int left) {
+            const int rows = int(colors.size()) / w;
+            const int u = column - left;
+            const int v = y - scale_ * (layout.floor + 2 - rows);
+            return u >= 0 && u < scale_ * w && v >= 0 && v < scale_ * rows
+                       ? colors[v / scale_ * w + u / scale_]
+                       : std::nullopt;
+          };
+          if (const auto color = prop(bookshelf_, bookshelf_width, bookshelf_x))
+            return *color;
+          if (const auto color = prop(tree_, tree_width, tree_x))
+            return *color;
+
+          for (int i = 0; window_scale_ > 0 && i < 2; ++i) {
+            const int x = column - windows_[i].first;
+            const int y = row - windows_[i].second;
+            if (x >= 0 && x < window_scale_ * window_size_.first && y >= 0 &&
+                y < window_scale_ * window_size_.second)
+              if (const auto &color =
+                      views[i][y / window_scale_ * window_size_.first +
+                               x / window_scale_])
+                return *color;
+          }
+          return room_[row * width + column];
+        };
+        for (int y = 0; y < stage.screen.dimy(); ++y)
+          for (int x = 0; x < width; ++x)
+            if (stage.free(x, y))
+              canvas.put(
+                  x,
+                  y,
+                  {"▀", find(x, 2 * y), false, false, find(x, 2 * y + 1)});
+
+        repaint(stage, frame_, std::move(canvas.cells));
+      }
+
+      /*
+       * Put up the bookshelf, with as many shelves as fit underneath the
+       * left window, and at least two, and fill it with books:
+       */
+      void fill_bookshelf()
+      {
+        int space = layout_->floor + 2;
+        if (window_scale_ > 0) {
+          const int bottom = 2 * origin_.second + space * scale_;
+          const int sill =
+              windows_[0].second + window_size_.second * window_scale_;
+          space = std::min(space, (bottom - sill) / scale_ - 1);
+        }
+        const int shelves = std::clamp((space - 2) / shelf_height, 2, 4);
+        const int height = shelves * shelf_height + 2;
+
+        bookshelf_.assign(bookshelf_width * height, std::nullopt);
+        const auto block = [&](int x0, int x1, int y0, int y1, Color color) {
+          for (int y = y0; y <= y1; ++y)
+            for (int x = x0; x <= x1; ++x)
+              bookshelf_[y * bookshelf_width + x] = color;
+        };
+
+        /* The case, its dark inside, and a plinth: */
+        const auto black = Color::RGB(0, 0, 0);
+        const auto wood = Color::Interpolate(0.15f, brown, black);
+        const int right = bookshelf_width - 1;
+        block(0, right, 0, height - 1, wood);
+        block(0, right, height - 1, height - 1, role_color('s'));
+
+        /* The spines of the books: */
+        const std::array<Color, 7> spines = {Color::RGB(165, 60, 55),
+                                             Color::RGB(60, 105, 150),
+                                             Color::RGB(200, 160, 75),
+                                             Color::RGB(75, 125, 85),
+                                             Color::RGB(215, 205, 180),
+                                             Color::RGB(125, 80, 135),
+                                             Color::RGB(190, 105, 60)};
+        for (int k = 0; k < shelves; ++k) {
+          const int top = 1 + k * shelf_height;
+          const int board = top + shelf_height - 1;
+          block(1, right - 1, top, board - 1, Color::RGB(38, 26, 20));
+
+          /* Books of fixed, but irregular widths, heights, and colors: */
+          for (int x = 1, n = 11 * k; x < right; ++n) {
+            const int w = std::min(1 + (n * n + k) % 3 % 2 + n % 2, right - x);
+            const int size = 4 + (5 * n + n * n / 3 + k) % 3;
+            const auto spine = spines[(3 * n + n * n / 2 + k) % spines.size()];
+            /* A gap now and then: */
+            if ((n + 2 * k) % 8 != 5) {
+              block(x, x + w - 1, board - size, board - 1, spine);
+              /* A label on the wide spines: */
+              if (w == 3)
+                block(x,
+                      x + w - 1,
+                      board - size + 1,
+                      board - size + 1,
+                      Color::Interpolate(0.45f, spine, black));
+            }
+            x += w;
+          }
+        }
+      }
+
+      /* Grow the potted tree, up to the top of the room: */
+      void plant()
+      {
+        tree_.clear();
+
+        /* The tree stands at the back of the floor: */
+        const int height = std::min(tree_height, layout_->floor + 2);
+        tree_.resize(tree_width * height);
+        const auto block = [&](int x0, int x1, int y0, int y1, Color color) {
+          for (int y = y0; y <= y1; ++y)
+            for (int x = x0; x <= x1; ++x)
+              tree_[y * tree_width + x] = color;
+        };
+
+        /* The trunk, and a pot that narrows downwards: */
+        const int middle = tree_width / 2;
+        const int pot = height - 7;
+        block(middle, middle + 1, height / 2, pot - 1, brown);
+        block(middle - 4, middle + 4, pot, pot + 1, Color::RGB(200, 110, 75));
+        block(
+            middle - 3, middle + 3, pot + 2, pot + 3, Color::RGB(170, 85, 60));
+        block(
+            middle - 2, middle + 2, pot + 4, pot + 6, Color::RGB(140, 70, 50));
+
+        /* A crown of a few overlapping ellipses, lit from the left: */
+        const double crown = pot - 3;
+        struct Bough {
+          double x, y, rx, ry;
+        };
+        const std::array<Bough, 4> boughs = {
+            {{9., 0.28 * crown, 5.5, 0.28 * crown},
+             {5.1, 0.6 * crown, 5.2, 0.26 * crown},
+             {13.4, 0.56 * crown, 5.2, 0.28 * crown},
+             {9.5, 0.75 * crown, 6., 0.25 * crown}}};
+        for (int y = 0; y < pot; ++y)
+          for (int x = 0; x < tree_width; ++x)
+            for (const auto &b : boughs) {
+              const double u = (x - b.x) / b.rx;
+              const double v = (y - b.y) / b.ry;
+              if (u * u + v * v > 1.)
+                continue;
+              const double light = -u - v + 0.4 * ((7 * x + 11 * y) % 5 - 2);
+              const auto leaf = light > 0.7    ? Color::RGB(95, 165, 85)
+                                : light > -0.6 ? Color::RGB(60, 125, 65)
+                                               : Color::RGB(38, 90, 52);
+              block(x, x, y, y, leaf);
+            }
+      }
+
+      /* Draw a window over @p box, with stars, and a @p moon behind it: */
+      void window(const ftxui::Box &box,
+                  bool moon,
+                  const auto &set,
+                  const auto &block) const
+      {
+        const auto night = Color::RGB(16, 24, 62);
+        const auto light = Color::RGB(245, 240, 205);
+        const auto curtain = Color::Interpolate(
+            0.45f, dashboard::theme.bad, Color::RGB(0, 0, 0));
+        const auto fold =
+            Color::Interpolate(0.6f, dashboard::theme.bad, Color::RGB(0, 0, 0));
+
+        /* The frame, and the sky, a few stars of which twinkle: */
+        block(box.x_min + 1, box.x_max - 1, box.y_min, box.y_max - 1, brown);
+        for (int y = box.y_min + 1; y < box.y_max - 1; ++y)
+          for (int x = box.x_min + 2; x < box.x_max - 1; ++x) {
+            const int star = (37 * x + 101 * y + x * y) % 23;
+            const bool twinkle = (time_ / 4 + 5 * x + 3 * y) % 9 == 0;
+            set(x,
+                y,
+                star != 0
+                    ? night
+                    : Color::Interpolate(twinkle ? 0.8f : 0.3f, light, night));
+          }
+
+        /* A crescent moon in the upper right pane: */
+        const double moon_x = box.x_max - 5.;
+        const double moon_y = box.y_min + 3.;
+        for (int y = box.y_min + 1; moon && y <= box.y_min + 5; ++y)
+          for (int x = box.x_max - 7; x < box.x_max - 2; ++x)
+            if (std::hypot(x - moon_x, y - moon_y) < 2.3)
+              set(x,
+                  y,
+                  std::hypot(x - moon_x + 1.5, y - moon_y + 1.) < 2. ? night
+                                                                     : light);
+
+        /* The bars between the panes, the curtains, and the sill: */
+        const int middle = (box.x_min + box.x_max) / 2;
+        block(middle, middle + 1, box.y_min, box.y_max - 1, brown);
+        const int bar = (box.y_min + box.y_max) / 2 + 1;
+        block(box.x_min + 1, box.x_max - 1, bar, bar, brown);
+        for (int k = 0; k < 3; ++k) {
+          const auto color = k == 1 ? fold : curtain;
+          for (const int x : {box.x_min + k, box.x_max - k})
+            block(x, x, box.y_min, box.y_max - 1, color);
+        }
+        block(box.x_min, box.x_max, box.y_max, box.y_max, role_color('s'));
+      }
+
+      /* Draw the fireplace with @p set and @p block, and its fire: */
+      void fireplace(const auto &set, const auto &block) const
+      {
+        const auto brick = Color::RGB(135, 65, 50);
+        const auto mortar = Color::RGB(90, 50, 45);
+        const auto stone = Color::RGB(120, 115, 115);
+        const auto soot = Color::RGB(25, 15, 15);
+
+        /* Bricks in a running bond, the hearth, and the mantelpiece: */
+        for (int y = 2; y < fireplace_height; ++y)
+          for (int x = 1; x < fireplace_width - 1; ++x) {
+            const bool joint = (x + (y / 3 % 2) * 3) % 6 == 0;
+            set(x, y, y % 3 == 1 || joint ? mortar : brick);
+          }
+        const int left = (fireplace_width - opening_width) / 2;
+        const int right = left + opening_width - 1;
+        const int bottom = fireplace_height - 2;
+        block(left, right, bottom - opening_height + 1, bottom, soot);
+        block(0, fireplace_width - 1, bottom + 1, bottom + 1, stone);
+        block(0, fireplace_width - 1, 0, 0, brown);
+        block(1, fireplace_width - 2, 1, 1, role_color('s'));
+
+        /* Tongues of fire, tallest in the middle, over the logs: */
+        for (int x = left + 1; x < right; ++x) {
+          const double u = (x - 0.5 * (left + right)) / (0.5 * opening_width);
+          const double height = 9. * (1. - u * u) +
+                                1.6 * std::sin(0.9 * time_ + 1.9 * x) +
+                                1.2 * std::sin(0.55 * time_ - 2.7 * x);
+          for (int k = 0; k < std::min(nearest(height), opening_height - 2);
+               ++k) {
+            const double t = k / height + 0.4 * std::abs(u);
+            set(x,
+                bottom - 1 - k,
+                t < 0.4   ? Color::RGB(255, 225, 120)
+                : t < 0.7 ? Color::RGB(250, 150, 45)
+                          : Color::RGB(205, 65, 30));
+          }
+        }
+        block(left + 1, right - 1, bottom, bottom, role_color('k'));
+        block(left + 3, right - 3, bottom - 1, bottom - 1, brown);
+      }
+
+      /* The arrangement of the room: */
+      const Layout *layout_ = &layouts.front();
+
+      /* The colors of the wall and the floor, two rows per row of cells: */
+      std::vector<Color> room_;
+
+      /* The pixels of the bookshelf and the tree, before scaling: */
+      std::vector<std::optional<Color>> bookshelf_;
+      std::vector<std::optional<Color>> tree_;
+
+      /* The scale of the scene, and its corner in cells: */
+      int scale_ = 1;
+      Cell origin_ = {0, 0};
+
+      /*
+       * The scale of the windows next to the dashboard, zero if there are
+       * none, their size before scaling, and their corners, all in pixels:
+       */
+      int window_scale_ = 0;
+      Cell window_size_ = {0, 0};
+      std::array<Cell, 2> windows_ = {};
+
+      int time_ = 0;
+      int blink_ = 0;
+
+      Phase phase_ = Phase::wait;
+      int timer_ = 10;
+
+      /* The column of the center of the ball, and its speed: */
+      double ball_ = ball_home;
+      double speed_ = 0.;
+
+      Frame frame_;
+    };
   } // namespace
 
 
@@ -3285,6 +4124,8 @@ namespace ryujin::animation
       return std::make_unique<Aquarium>();
     case DashboardAnimation::jordan:
       return std::make_unique<Forest>();
+    case DashboardAnimation::chris:
+      return std::make_unique<LivingRoom>();
     }
 
     __builtin_unreachable();

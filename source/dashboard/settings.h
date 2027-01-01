@@ -169,6 +169,11 @@ namespace ryujin
      * forest floor.
      */
     jordan,
+
+    /**
+     * A cat on a table that plays with a ball of yarn.
+     */
+    chris,
   };
 
 
@@ -205,6 +210,12 @@ namespace ryujin
      * eighties, for the forest at night of DashboardAnimation::jordan.
      */
     jordan,
+
+    /**
+     * An original slow waltz for reading by the fireplace at night, for
+     * the living room of DashboardAnimation::chris.
+     */
+    chris,
   };
 } // namespace ryujin
 
@@ -239,14 +250,16 @@ DECLARE_ENUM(ryujin::DashboardAnimation,
                   {ryujin::DashboardAnimation::matthias, "matthias"},
                   {ryujin::DashboardAnimation::eric, "eric"},
                   {ryujin::DashboardAnimation::jordan, "jordan"},
-                  {ryujin::DashboardAnimation::wyatt, "wyatt"}, ));
+                  {ryujin::DashboardAnimation::wyatt, "wyatt"},
+                  {ryujin::DashboardAnimation::chris, "chris"}, ));
 
 DECLARE_ENUM(ryujin::DashboardMusic,
              LIST({ryujin::DashboardMusic::none, "none"},
                   {ryujin::DashboardMusic::ryujin, "ryujin"},
                   {ryujin::DashboardMusic::matthias, "matthias"},
                   {ryujin::DashboardMusic::jordan, "jordan"},
-                  {ryujin::DashboardMusic::wyatt, "wyatt"}, ));
+                  {ryujin::DashboardMusic::wyatt, "wyatt"},
+                  {ryujin::DashboardMusic::chris, "chris"}, ));
 #endif
 
 namespace ryujin
